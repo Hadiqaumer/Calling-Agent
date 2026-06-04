@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login - LeadGuard</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    .login-page { min-height:100vh; display:grid; place-items:center; background:linear-gradient(135deg,#0f766e 0%,#115e59 100%); }
+    .login-card { background:#fff; padding:40px; border-radius:16px; box-shadow:0 25px 60px rgba(0,0,0,.25); width:100%; max-width:420px; }
+    .login-card .brand { justify-content:center; margin-bottom:28px; }
+    .login-card .brand-mark { background:#0f766e; color:#fff; }
+    .login-card h1 { text-align:center; font-size:26px; }
+    .login-card .field { margin-bottom:18px; }
+    .login-card .field input { padding:13px 14px; }
+    .login-card button.primary { width:100%; padding:14px; font-size:16px; }
+    .login-error { color:#b42318; text-align:center; margin-top:12px; font-size:14px; min-height:20px; }
+    .demo-users { margin-top:20px; padding-top:20px; border-top:1px solid var(--line); }
+    .demo-users h4 { margin:0 0 10px; font-size:13px; color:var(--muted); text-transform:uppercase; }
+    .demo-users code { display:block; font-size:12px; padding:6px 10px; background:#f4f6f5; border-radius:6px; margin-bottom:6px; cursor:pointer; }
+    .demo-users code:hover { background:#e8eeec; }
+    .step2 { display:none; }
+    .qr-img { max-width:200px; margin:10px auto; display:block; }
+    .secret-box { background:#f4f6f5; padding:10px; border-radius:6px; font-family:monospace; text-align:center; word-break:break-all; margin:10px 0; }
+  </style>
+</head>
+<body>
+  <div class="login-page">
+    <div class="login-card">
+      <div class="brand">
+        <div class="brand-mark">LG</div>
+        <h1>LeadGuard</h1>
+      </div>
+
+      <!-- Step 1: Email + Password -->
+      <div id="step1">
+        <label class="field">
+          <span>Email</span>
+          <input type="email" id="loginEmail" placeholder="admin@leadguard.com" autofocus>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="loginPassword" placeholder="••••••">
+        </label>
+        <button class="primary" id="loginBtn">Sign In</button>
+      </div>
+
+      <!-- Step 2: 2FA Code -->
+      <div id="step2" class="step2">
+        <p style="text-align:center;color:var(--muted);margin-bottom:14px;">Enter 6-digit code from your authenticator app</p>
+        <label class="field">
+          <span>2FA Code</span>
+          <input type="text" id="login2FACode" placeholder="123456" maxlength="6">
+        </label>
+        <button class="primary" id="login2FABtn">Verify</button>
+        <button style="width:100%;margin-top:8px;background:transparent;border:none;color:var(--muted);" id="backBtn">Back</button>
+      </div>
+
+      <div class="login-error" id="loginError"></div>
+
+      <div class="demo-users">
+        <h4>Demo Accounts (click to fill)</h4>
+        <code data-email="sohail@leadguard.com" data-pass="admin123">sohail@leadguard.com / admin123 (Super Admin)</code>
+        <code data-email="manager@leadguard.com" data-pass="manager123">manager@leadguard.com / manager123 (Manager)</code>
+        <code data-email="agent1@leadguard.com" data-pass="agent123">agent1@leadguard.com / agent123 (Agent)</code>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let tempToken = null;
+
+    async function doLogin() {
+      const email = document.querySelector('#loginEmail').value.trim();
+      const password = document.querySelector('#loginPassword').value;
+      const errorEl = document.querySelector('#loginError');
+      errorEl.textContent = '';
+
+      try {
+        const data = await API.auth.login(email, password);
+        if (data.requires2FA) {
+          tempToken = data.tempToken;
+          document.querySelector('#step1').style.display = 'none';
+          document.querySelector('#step2').style.display = 'block';
+          document.querySelector('#login2FACode').focus();
+        } else {
+          saveAndRedirect(data.token, data.user);
+        }
+      } catch (e) {
+        errorEl.textContent = e.message;
+      }
+    }
+
+    async function do2FAVerify() {
+      const code = document.querySelector('#login2FACode').value.trim();
+      const errorEl = document.querySelector('#loginError');
+      errorEl.textContent = '';
+
+      try {
+        const data = await API.auth.login2FA(tempToken, code);
+        saveAndRedirect(data.token, data.user);
+      } catch (e) {
+        errorEl.textContent = e.message;
+      }
+    }
+
+    function saveAndRedirect(token, user) {
+      localStorage.setItem('leadguard_token', token);
+      localStorage.setItem('leadguard_user', JSON.stringify(user));
+      window.location.href = '/';
+    }
+
+    document.querySelector('#loginBtn').addEventListener('click', doLogin);
+    document.querySelector('#loginPassword').addEventListener('keypress', e => { if(e.key==='Enter') doLogin(); });
+    document.querySelector('#login2FABtn').addEventListener('click', do2FAVerify);
+    document.querySelector('#login2FACode').addEventListener('keypress', e => { if(e.key==='Enter') do2FAVerify(); });
+    document.querySelector('#backBtn').addEventListener('click', () => {
+      document.querySelector('#step1').style.display = 'block';
+      document.querySelector('#step2').style.display = 'none';
+      tempToken = null;
+    });
+
+    document.querySelectorAll('.demo-users code').forEach(el => {
+      el.addEventListener('click', () => {
+        document.querySelector('#loginEmail').value = el.dataset.email;
+        document.querySelector('#loginPassword').value = el.dataset.pass;
+      });
+    });
+  </script>
+</body>
+</html>

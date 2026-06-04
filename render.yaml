@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: leadguard
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BCRYPT_ROUNDS
+        value: 12
+      - key: SESSION_TIMEOUT_MINUTES
+        value: 30
+      - key: IDLE_TIMEOUT_MINUTES
+        value: 15
+      - key: TOTP_ISSUER
+        value: LeadGuard
+      - key: RATE_LIMIT_MAX
+        value: 300
+      - key: BACKUP_ENABLED
+        value: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: leadguard-db
+          property: connectionString
+
+databases:
+  - name: leadguard-db
+    databaseName: leadguard
+    user: leadguard
+    plan: free

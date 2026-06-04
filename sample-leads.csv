@@ -1,0 +1,6 @@
+phone,name,city,source,status,attempts,last_note,campaign_name,created_at
++971501001001,Demo Client 1,Dubai,manual,in_progress,1,Test note,Demo Campaign,2026-06-04 08:05:34
++971501001002,Demo Client 2,Sharjah,manual,in_progress,1,,Demo Campaign,2026-06-04 08:05:34
++971501001003,Demo Client 3,Abu Dhabi,manual,new,0,,Demo Campaign,2026-06-04 08:05:34
++971501001004,Demo Client 4,Dubai,manual,new,0,,Demo Campaign,2026-06-04 08:05:34
++971501001005,Demo Client 5,Ajman,manual,new,0,,Demo Campaign,2026-06-04 08:05:34

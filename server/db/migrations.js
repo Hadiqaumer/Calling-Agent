@@ -1,0 +1,166 @@
+const { query } = require("./postgres");
+
+const migrations = [
+  {
+    id: 1,
+    name: "create_users_table",
+    sql: `CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name VARCHAR(255) NOT NULL,
+      email VARCHAR(255) UNIQUE NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(50) NOT NULL CHECK(role IN ('super_admin','manager','team_leader','agent','auditor')),
+      active BOOLEAN DEFAULT true,
+      totp_secret VARCHAR(255),
+      totp_enabled BOOLEAN DEFAULT false,
+      last_login_at TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 2,
+    name: "create_campaigns_table",
+    sql: `CREATE TABLE IF NOT EXISTS campaigns (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name VARCHAR(255) NOT NULL,
+      status VARCHAR(50) DEFAULT 'active' CHECK(status IN ('active','paused','archived')),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 3,
+    name: "create_leads_table",
+    sql: `CREATE TABLE IF NOT EXISTS leads (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      phone VARCHAR(50) NOT NULL,
+      name VARCHAR(255),
+      city VARCHAR(100),
+      source VARCHAR(100) DEFAULT 'manual',
+      campaign_id UUID REFERENCES campaigns(id) ON DELETE SET NULL,
+      status VARCHAR(50) DEFAULT 'new' CHECK(status IN ('new','locked','retry_scheduled','callback_scheduled','in_progress','converted','closed','do_not_call','invalid')),
+      assigned_to UUID REFERENCES users(id) ON DELETE SET NULL,
+      locked_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      locked_until TIMESTAMP,
+      visible_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      attempts INTEGER DEFAULT 0,
+      revealed BOOLEAN DEFAULT false,
+      last_note TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 4,
+    name: "create_attempts_table",
+    sql: `CREATE TABLE IF NOT EXISTS attempts (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status VARCHAR(50) NOT NULL,
+      note TEXT,
+      callback_at TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 5,
+    name: "create_audit_logs_table",
+    sql: `CREATE TABLE IF NOT EXISTS audit_logs (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      action VARCHAR(100) NOT NULL,
+      lead_id UUID REFERENCES leads(id) ON DELETE SET NULL,
+      detail TEXT,
+      ip_address INET,
+      user_agent TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 6,
+    name: "create_security_alerts_table",
+    sql: `CREATE TABLE IF NOT EXISTS security_alerts (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      severity VARCHAR(50) NOT NULL CHECK(severity IN ('info','warning','danger')),
+      user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      message TEXT NOT NULL,
+      status VARCHAR(50) DEFAULT 'open' CHECK(status IN ('open','resolved','dismissed')),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      resolved_at TIMESTAMP
+    )`
+  },
+  {
+    id: 7,
+    name: "create_ip_whitelist_table",
+    sql: `CREATE TABLE IF NOT EXISTS ip_whitelist (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      ip_address INET NOT NULL,
+      description VARCHAR(255),
+      active BOOLEAN DEFAULT true,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 8,
+    name: "create_settings_table",
+    sql: `CREATE TABLE IF NOT EXISTS settings (
+      key VARCHAR(100) PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 9,
+    name: "create_sessions_table",
+    sql: `CREATE TABLE IF NOT EXISTS sessions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash VARCHAR(255) NOT NULL,
+      ip_address INET,
+      user_agent TEXT,
+      last_active_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      expires_at TIMESTAMP NOT NULL,
+      revoked BOOLEAN DEFAULT false,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 10,
+    name: "create_indexes",
+    sql: `CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+      CREATE INDEX IF NOT EXISTS idx_leads_locked_by ON leads(locked_by);
+      CREATE INDEX IF NOT EXISTS idx_leads_visible_at ON leads(visible_at);
+      CREATE INDEX IF NOT EXISTS idx_leads_campaign ON leads(campaign_id);
+      CREATE INDEX IF NOT EXISTS idx_leads_assigned ON leads(assigned_to);
+      CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_id);
+      CREATE INDEX IF NOT EXISTS idx_attempts_lead ON attempts(lead_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
+      CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_alerts_status ON security_alerts(status);
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)`
+  }
+];
+
+async function runMigrations() {
+  await query(`CREATE TABLE IF NOT EXISTS migrations (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`);
+
+  for (const migration of migrations) {
+    const { rows } = await query("SELECT id FROM migrations WHERE id = $1", [migration.id]);
+    if (rows.length === 0) {
+      console.log(`Running migration ${migration.id}: ${migration.name}`);
+      await query(migration.sql);
+      await query("INSERT INTO migrations (id, name) VALUES ($1, $2)", [migration.id, migration.name]);
+    }
+  }
+  console.log("Migrations complete.");
+}
+
+module.exports = { runMigrations };

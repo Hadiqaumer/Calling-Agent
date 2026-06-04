@@ -1,0 +1,217 @@
+const express = require("express");
+const { query } = require("../db/postgres");
+const { authenticate, requireRole } = require("../middleware/auth");
+const { getClientIp } = require("../utils/security");
+const router = express.Router();
+
+function emit(io, event, data) {
+  if (io) io.emit(event, data);
+}
+
+function normalizePhone(value) {
+  return String(value || "").replace(/[^\d+]/g, "").trim();
+}
+
+async function logAudit(userId, action, leadId, detail, ip, userAgent) {
+  await query(
+    "INSERT INTO audit_logs (user_id, action, lead_id, detail, ip_address, user_agent) VALUES ($1, $2, $3, $4, $5, $6)",
+    [userId, action, leadId, detail, ip, userAgent]
+  );
+}
+
+async function addAlert(severity, userId, message) {
+  await query(
+    "INSERT INTO security_alerts (severity, user_id, message) VALUES ($1, $2, $3)",
+    [severity, userId, message]
+  );
+}
+
+router.use(authenticate);
+
+router.get("/", async (req, res) => {
+  const { search, status, campaign_id, assigned_to, page = 1, limit = 50 } = req.query;
+  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name
+             FROM leads l
+             LEFT JOIN campaigns c ON l.campaign_id = c.id
+             LEFT JOIN users u ON l.assigned_to = u.id
+             WHERE 1=1`;
+  const params = [];
+  let idx = 1;
+
+  if (search) {
+    sql += ` AND (l.phone ILIKE $${idx} OR l.name ILIKE $${idx} OR l.city ILIKE $${idx})`;
+    params.push(`%${search}%`);
+    idx++;
+  }
+  if (status) { sql += ` AND l.status = $${idx++}`; params.push(status); }
+  if (campaign_id) { sql += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
+  if (assigned_to) { sql += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
+
+  sql += ` ORDER BY l.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
+  params.push(parseInt(limit), (parseInt(page) - 1) * parseInt(limit));
+
+  try {
+    const { rows } = await query(sql, params);
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
+  const user = req.user;
+  try {
+    // Check existing lock
+    const { rows: active } = await query(
+      `SELECT * FROM leads WHERE locked_by = $1 AND status = 'locked' AND locked_until > NOW()`,
+      [user.id]
+    );
+    if (active.length > 0) return res.json(active[0]);
+
+    // Find eligible lead
+    const { rows: leads } = await query(
+      `SELECT * FROM leads
+       WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress')
+       AND visible_at <= NOW()
+       AND (locked_by IS NULL OR locked_by = $1 OR locked_until <= NOW())
+       AND (assigned_to IS NULL OR assigned_to = $1)
+       ORDER BY visible_at ASC LIMIT 1`,
+      [user.id]
+    );
+
+    if (leads.length === 0) return res.status(404).json({ error: "No eligible leads" });
+    const lead = leads[0];
+
+    const lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+    await query(
+      `UPDATE leads SET status = 'locked', locked_by = $1, locked_until = $2, assigned_to = $1 WHERE id = $3`,
+      [user.id, lockUntil, lead.id]
+    );
+
+    await logAudit(user.id, "lead_locked", lead.id, "Lead opened for one-number calling", getClientIp(req), req.headers["user-agent"]);
+    emit(req.app.get("io"), "lead_locked", { leadId: lead.id, userId: user.id });
+    res.json({ ...lead, status: "locked", locked_by: user.id, locked_until: lockUntil, assigned_to: user.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/:id/reveal", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
+  const user = req.user;
+  try {
+    const { rows } = await query(
+      "SELECT * FROM leads WHERE id = $1 AND locked_by = $2 AND status = 'locked'",
+      [req.params.id, user.id]
+    );
+    if (rows.length === 0) return res.status(403).json({ error: "Lead not locked by you" });
+
+    await query("UPDATE leads SET revealed = true WHERE id = $1", [req.params.id]);
+    await logAudit(user.id, "number_revealed", req.params.id, "Full number revealed on screen", getClientIp(req), req.headers["user-agent"]);
+
+    // Check reveal limit
+    const { rows: settings } = await query("SELECT value FROM settings WHERE key = 'maxRevealsPerHour'");
+    const maxReveals = settings.length > 0 ? parseInt(settings[0].value) : 80;
+
+    const { rows: reveals } = await query(
+      `SELECT COUNT(*) as count FROM audit_logs
+       WHERE user_id = $1 AND action = 'number_revealed' AND created_at > NOW() - INTERVAL '1 hour'`,
+      [user.id]
+    );
+    if (parseInt(reveals[0].count) > maxReveals) {
+      await addAlert("danger", user.id, `${user.name} exceeded reveal limit: ${reveals[0].count} in one hour`);
+    }
+
+    emit(req.app.get("io"), "number_revealed", { leadId: req.params.id, userId: user.id });
+    res.json({ revealed: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put("/:id", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
+  const { name, city, status, campaign_id } = req.body;
+  const updates = [];
+  const params = [];
+  let idx = 1;
+
+  if (name !== undefined) { updates.push(`name = $${idx++}`); params.push(name); }
+  if (city !== undefined) { updates.push(`city = $${idx++}`); params.push(city); }
+  if (status) { updates.push(`status = $${idx++}`); params.push(status); }
+  if (campaign_id) { updates.push(`campaign_id = $${idx++}`); params.push(campaign_id); }
+
+  if (updates.length === 0) return res.status(400).json({ error: "Nothing to update" });
+  params.push(req.params.id);
+
+  try {
+    const { rowCount } = await query(`UPDATE leads SET ${updates.join(", ")} WHERE id = $${idx}`, params);
+    res.json({ updated: rowCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/import", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
+  const { rows: csvRows, campaignName } = req.body;
+  if (!csvRows || !Array.isArray(csvRows) || csvRows.length < 2) {
+    return res.status(400).json({ error: "CSV needs header and data" });
+  }
+
+  const headers = csvRows[0].map(h => h.trim().toLowerCase());
+  const phoneIdx = headers.indexOf("phone");
+  if (phoneIdx < 0) return res.status(400).json({ error: "Missing phone column" });
+
+  const nameIdx = headers.indexOf("name");
+  const cityIdx = headers.indexOf("city");
+  const sourceIdx = headers.indexOf("source");
+  const notesIdx = headers.indexOf("notes");
+
+  try {
+    const campaignRes = await query(
+      "INSERT INTO campaigns (name, status) VALUES ($1, 'active') RETURNING id",
+      [campaignName || `Campaign ${Date.now()}`]
+    );
+    const campaignId = campaignRes.rows[0].id;
+
+    const { rows: existingRows } = await query("SELECT phone FROM leads");
+    const existing = new Set(existingRows.map(r => normalizePhone(r.phone)));
+    let imported = 0, skipped = 0;
+
+    for (let i = 1; i < csvRows.length; i++) {
+      const row = csvRows[i];
+      const phone = normalizePhone(row[phoneIdx]);
+      if (!phone || phone.length < 7 || existing.has(phone)) { skipped++; continue; }
+      existing.add(phone);
+
+      await query(
+        `INSERT INTO leads (phone, name, city, source, campaign_id, last_note, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'new')`,
+        [
+          phone,
+          nameIdx >= 0 ? row[nameIdx] : "",
+          cityIdx >= 0 ? row[cityIdx] : "",
+          sourceIdx >= 0 ? row[sourceIdx] : "csv",
+          campaignId,
+          notesIdx >= 0 ? row[notesIdx] : ""
+        ]
+      );
+      imported++;
+    }
+
+    await logAudit(req.user.id, "csv_import", null, `${imported} imported, ${skipped} skipped`, getClientIp(req), req.headers["user-agent"]);
+    emit(req.app.get("io"), "leads_imported", { imported, skipped, campaignId });
+    res.json({ imported, skipped, message: `${imported} leads imported. ${skipped} duplicates or invalid skipped.`, campaignId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete("/:id", requireRole("super_admin", "manager"), async (req, res) => {
+  try {
+    const { rowCount } = await query("DELETE FROM leads WHERE id = $1", [req.params.id]);
+    res.json({ deleted: rowCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LeadGuard Call Center</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="app">
+    <div id="toastContainer"></div>
+
+    <div class="app-shell" id="appShell" style="display:none;">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">LG</div>
+          <div>
+            <h1>LeadGuard</h1>
+            <p>Call Center CRM</p>
+          </div>
+        </div>
+
+        <div class="session-box sidebar-session">
+          <span id="sessionUser">User</span>
+          <small id="sessionRole">Role</small>
+        </div>
+
+        <nav class="nav" id="mainNav">
+          <button class="nav-button active" data-view="agentView" data-roles="super_admin,manager,team_leader,agent">Agent Desk</button>
+          <button class="nav-button" data-view="leadsView" data-roles="super_admin,manager,team_leader,agent">Leads</button>
+          <button class="nav-button" data-view="managerView" data-roles="super_admin,manager,team_leader">Manager</button>
+          <button class="nav-button" data-view="securityView" data-roles="super_admin,manager,auditor">Security</button>
+          <button class="nav-button" data-view="adminView" data-roles="super_admin">Admin</button>
+        </nav>
+
+        <button class="logout-btn" id="logoutBtn">Logout</button>
+
+        <div class="sidebar-card">
+          <span class="eyebrow">Data Protection</span>
+          <strong>PostgreSQL backend. JWT auth. 2FA. IP whitelist. Immutable audit logs.</strong>
+        </div>
+      </aside>
+
+      <main>
+        <section class="topbar">
+          <div>
+            <p class="eyebrow">LeadGuard v2.0 Production</p>
+            <h2 id="pageTitle">Agent Desk</h2>
+          </div>
+          <div class="topbar-actions">
+            <span id="connectionStatus" class="status-dot online" title="Connected"></span>
+            <button id="changePasswordBtn" style="min-height:32px;padding:6px 12px;font-size:12px;">Change Password</button>
+          </div>
+        </section>
+
+        <!-- AGENT DESK -->
+        <section id="agentView" class="view active">
+          <div class="work-grid">
+            <section class="panel call-panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Current lead</p>
+                  <h3 id="currentLeadTitle">No lead selected</h3>
+                </div>
+                <span id="leadLockStatus" class="status-pill neutral">Unlocked</span>
+              </div>
+
+              <div class="number-display no-select" id="numberDisplay">Click Get Next Call</div>
+              <div class="lead-meta" id="leadMeta"></div>
+
+              <div class="button-row">
+                <button id="nextLeadBtn" class="primary">Get Next Call</button>
+                <button id="revealBtn" disabled>Reveal Number</button>
+                <button id="copyNumberBtn" disabled>Copy Number</button>
+              </div>
+
+              <label class="field">
+                <span>Call status</span>
+                <select id="statusSelect">
+                  <option value="not_answered">Not Answered</option>
+                  <option value="busy">Busy</option>
+                  <option value="callback">Callback Requested</option>
+                  <option value="interested">Interested</option>
+                  <option value="not_interested">Not Interested</option>
+                  <option value="wrong_number">Wrong Number</option>
+                  <option value="do_not_call">Do Not Call</option>
+                  <option value="converted">Converted</option>
+                </select>
+              </label>
+
+              <label class="field" id="callbackField">
+                <span>Callback time</span>
+                <input id="callbackAt" type="datetime-local">
+              </label>
+
+              <label class="field">
+                <span>Agent note</span>
+                <textarea id="noteInput" rows="3" placeholder="Short call note"></textarea>
+              </label>
+
+              <button id="submitStatusBtn" class="primary full" disabled>Submit Status</button>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">My performance</p>
+                  <h3 id="agentName">Agent</h3>
+                </div>
+              </div>
+              <div class="metric-grid" id="agentMetrics"></div>
+              <div class="rules-list">
+                <div><strong>Not Answered</strong><span>Available to any agent after 1 hour</span></div>
+                <div><strong>Busy</strong><span>Returns to same agent after 1 hour</span></div>
+                <div><strong>Callback</strong><span>Returns to same agent at callback time</span></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- LEADS LIST -->
+        <section id="leadsView" class="view">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Lead database</p>
+                <h3>All Leads</h3>
+              </div>
+              <div class="button-row">
+                <input type="text" id="leadSearch" placeholder="Search phone, name, city...">
+                <select id="leadStatusFilter">
+                  <option value="">All Status</option>
+                  <option value="new">New</option>
+                  <option value="locked">Locked</option>
+                  <option value="retry_scheduled">Retry Scheduled</option>
+                  <option value="callback_scheduled">Callback Scheduled</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="converted">Converted</option>
+                  <option value="closed">Closed</option>
+                  <option value="do_not_call">Do Not Call</option>
+                </select>
+                <button class="primary" id="searchLeadsBtn">Search</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Phone</th><th>Name</th><th>City</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Assigned</th></tr>
+                </thead>
+                <tbody id="leadsTable"></tbody>
+              </table>
+            </div>
+            <div class="pagination" id="leadsPagination"></div>
+          </div>
+        </section>
+
+        <!-- MANAGER -->
+        <section id="managerView" class="view">
+          <div class="manager-layout">
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Upload batch</p>
+                  <h3>CSV Lead Import</h3>
+                </div>
+              </div>
+              <div class="upload-zone">
+                <input id="csvFile" type="file" accept=".csv,text/csv">
+                <p>Required: <strong>phone</strong>. Optional: name, city, source, notes.</p>
+              </div>
+              <div class="button-row">
+                <input id="campaignName" type="text" placeholder="Campaign name">
+                <button id="uploadBtn" class="primary">Import CSV</button>
+              </div>
+              <div id="uploadResult" class="result-text"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Campaign health</p>
+                  <h3>Lead Pipeline</h3>
+                </div>
+              </div>
+              <div class="metric-grid" id="managerMetrics"></div>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Analytics</p>
+                <h3>Daily Activity (14 Days)</h3>
+              </div>
+            </div>
+            <div class="chart-wrap"><canvas id="activityChart"></canvas></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Team summary</p>
+                <h3>Agent Production</h3>
+              </div>
+              <button class="primary" id="exportLeadsBtn">Export CSV</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
+                </thead>
+                <tbody id="agentTable"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- SECURITY -->
+        <section id="securityView" class="view">
+          <div class="manager-layout">
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Threat management</p>
+                  <h3>Security Alerts</h3>
+                </div>
+              </div>
+              <div id="securityAlerts" class="alert-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Policy controls</p>
+                  <h3>Exposure Limits</h3>
+                </div>
+              </div>
+              <label class="field">
+                <span>Max reveals per hour per agent</span>
+                <input id="maxRevealLimit" type="number" min="1" value="80">
+              </label>
+              <label class="toggle">
+                <input id="watermarkToggle" type="checkbox" checked>
+                <span>Show screen watermark</span>
+              </label>
+              <label class="toggle">
+                <input id="copyToggle" type="checkbox" checked>
+                <span>Allow one-number copy button</span>
+              </label>
+              <button id="savePolicyBtn" class="primary">Save Policy</button>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">2FA Security</p>
+                <h3>Two-Factor Authentication</h3>
+              </div>
+            </div>
+            <div id="twoFASection">
+              <p id="twoFAStatus" style="color:var(--muted);margin-bottom:14px;">Loading...</p>
+              <div class="button-row">
+                <button id="setup2FABtn" class="primary">Setup 2FA</button>
+                <button id="disable2FABtn" class="danger" style="display:none;">Disable 2FA</button>
+              </div>
+              <div id="twoFASetupArea" style="display:none;margin-top:14px;">
+                <img id="twoFAQR" class="qr-img" alt="2FA QR Code">
+                <div class="secret-box" id="twoFASecret"></div>
+                <label class="field">
+                  <span>Verify Code</span>
+                  <input type="text" id="twoFAVerifyCode" placeholder="123456" maxlength="6">
+                </label>
+                <button id="enable2FABtn" class="primary">Enable 2FA</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Audit trail</p>
+                <h3>Recent Lead Access</h3>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Time</th><th>User</th><th>Action</th><th>Lead</th><th>Detail</th></tr>
+                </thead>
+                <tbody id="auditTable"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ADMIN -->
+        <section id="adminView" class="view">
+          <div class="manager-layout">
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Users</p>
+                  <h3>Role Management</h3>
+                </div>
+                <button class="primary" id="addUserBtn">Add User</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Status</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="userTable"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Campaigns</p>
+                  <h3>Campaign Management</h3>
+                </div>
+                <button class="primary" id="addCampaignBtn">Add Campaign</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Name</th><th>Status</th><th>Created</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="campaignTable"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">IP Whitelist</p>
+                <h3>Office IP Restrictions</h3>
+              </div>
+              <button class="primary" id="addIPBtn">Add IP</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>IP Address</th><th>Description</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="ipTable"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalOverlay" class="modal-overlay" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle">Title</h3>
+        <button class="modal-close" id="modalClose">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <div id="watermark" class="watermark"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/dashboard.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

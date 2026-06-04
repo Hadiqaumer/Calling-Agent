@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LeadGuard Call Center</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">LG</div>
+        <div>
+          <h1>LeadGuard</h1>
+          <p>Controlled call queue</p>
+        </div>
+      </div>
+
+      <label class="field compact">
+        <span>Current user</span>
+        <select id="userSelect"></select>
+      </label>
+
+      <nav class="nav">
+        <button class="nav-button active" data-view="agentView">Agent Desk</button>
+        <button class="nav-button" data-view="managerView">Manager</button>
+        <button class="nav-button" data-view="securityView">Security</button>
+        <button class="nav-button" data-view="adminView">Admin</button>
+      </nav>
+
+      <div class="sidebar-card">
+        <span class="eyebrow">Data exposure rule</span>
+        <strong>Only one lead is sent to an agent screen at a time.</strong>
+      </div>
+    </aside>
+
+    <main>
+      <section class="topbar">
+        <div>
+          <p class="eyebrow">Cloud system prototype</p>
+          <h2 id="pageTitle">Agent Desk</h2>
+        </div>
+        <div class="session-box">
+          <span id="sessionUser">Admin</span>
+          <small id="sessionRole">Super Admin</small>
+        </div>
+      </section>
+
+      <section id="agentView" class="view active">
+        <div class="work-grid">
+          <section class="panel call-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Current lead</p>
+                <h3 id="currentLeadTitle">No lead selected</h3>
+              </div>
+              <span id="leadLockStatus" class="status-pill neutral">Unlocked</span>
+            </div>
+
+            <div class="number-display no-select" id="numberDisplay">Click Get Next Call</div>
+            <div class="lead-meta" id="leadMeta"></div>
+
+            <div class="button-row">
+              <button id="nextLeadBtn" class="primary">Get Next Call</button>
+              <button id="revealBtn">Reveal Number</button>
+              <button id="copyNumberBtn">Copy Number</button>
+            </div>
+
+            <label class="field">
+              <span>Call status</span>
+              <select id="statusSelect">
+                <option value="not_answered">Not Answered</option>
+                <option value="busy">Busy</option>
+                <option value="callback">Callback Requested</option>
+                <option value="interested">Interested</option>
+                <option value="not_interested">Not Interested</option>
+                <option value="wrong_number">Wrong Number</option>
+                <option value="do_not_call">Do Not Call</option>
+                <option value="converted">Converted</option>
+              </select>
+            </label>
+
+            <label class="field" id="callbackField">
+              <span>Callback time</span>
+              <input id="callbackAt" type="datetime-local">
+            </label>
+
+            <label class="field">
+              <span>Agent note</span>
+              <textarea id="noteInput" rows="4" placeholder="Short call note"></textarea>
+            </label>
+
+            <button id="submitStatusBtn" class="primary full">Submit Status</button>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Agent performance</p>
+                <h3 id="agentName">Agent</h3>
+              </div>
+            </div>
+            <div class="metric-grid" id="agentMetrics"></div>
+            <div class="rules-list">
+              <div><strong>Not Answered</strong><span>Available to any agent after 1 hour</span></div>
+              <div><strong>Busy</strong><span>Returns to same agent after 1 hour</span></div>
+              <div><strong>Callback</strong><span>Returns to same agent at callback time</span></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="managerView" class="view">
+        <div class="manager-layout">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Upload batch</p>
+                <h3>CSV lead import</h3>
+              </div>
+            </div>
+            <div class="upload-zone">
+              <input id="csvFile" type="file" accept=".csv,text/csv">
+              <p>Required column: phone. Optional columns: name, source, city, notes.</p>
+            </div>
+            <div class="button-row">
+              <input id="campaignName" type="text" placeholder="Campaign name">
+              <button id="uploadBtn" class="primary">Import CSV</button>
+            </div>
+            <div id="uploadResult" class="result-text"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Campaign health</p>
+                <h3>Lead pipeline</h3>
+              </div>
+            </div>
+            <div class="metric-grid" id="managerMetrics"></div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Team summary</p>
+              <h3>Agent production</h3>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Viewed</th>
+                  <th>Completed</th>
+                  <th>Converted</th>
+                  <th>Security flags</th>
+                </tr>
+              </thead>
+              <tbody id="agentTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="securityView" class="view">
+        <div class="manager-layout">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Theft management</p>
+                <h3>Security alerts</h3>
+              </div>
+            </div>
+            <div id="securityAlerts" class="alert-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Policy controls</p>
+                <h3>Exposure limits</h3>
+              </div>
+            </div>
+            <label class="field">
+              <span>Max reveals per hour per agent</span>
+              <input id="maxRevealLimit" type="number" min="1" value="80">
+            </label>
+            <label class="toggle">
+              <input id="watermarkToggle" type="checkbox" checked>
+              <span>Show screen watermark</span>
+            </label>
+            <label class="toggle">
+              <input id="copyToggle" type="checkbox" checked>
+              <span>Allow one-number copy button</span>
+            </label>
+            <button id="savePolicyBtn" class="primary">Save Policy</button>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Audit trail</p>
+              <h3>Recent lead access</h3>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Action</th>
+                  <th>Lead</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody id="auditTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="adminView" class="view">
+        <div class="manager-layout">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Users</p>
+                <h3>Role management</h3>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="userTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">System stage</p>
+                <h3>Implementation roadmap</h3>
+              </div>
+            </div>
+            <ol class="roadmap">
+              <li><strong>MVP</strong><span>Manual CSV upload, one-lead queue, status updates, audit logs.</span></li>
+              <li><strong>Cloud</strong><span>Backend database, login, server-side queue locks, encrypted storage.</span></li>
+              <li><strong>Controls</strong><span>2FA, IP rules, device binding, immutable audit logs.</span></li>
+              <li><strong>Integrations</strong><span>Dialer, call recording, WhatsApp/SMS, CRM handoff.</span></li>
+            </ol>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="watermark" class="watermark"></div>
+  <script src="app.js"></script>
+</body>
+</html>

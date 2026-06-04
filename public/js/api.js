@@ -1,0 +1,110 @@
+const API_BASE = "";
+
+function getToken() {
+  return localStorage.getItem("leadguard_token");
+}
+
+function getUser() {
+  try { return JSON.parse(localStorage.getItem("leadguard_user")); } catch { return null; }
+}
+
+async function api(path, opts = {}) {
+  const url = `${API_BASE}/api${path}`;
+  const res = await fetch(url, {
+    ...opts,
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${getToken()}`,
+      ...(opts.headers || {})
+    }
+  });
+
+  if (res.status === 401) {
+    localStorage.removeItem("leadguard_token");
+    localStorage.removeItem("leadguard_user");
+    window.location.href = "/login.html";
+    throw new Error("Session expired");
+  }
+
+  const data = res.headers.get("content-type")?.includes("application/json") ? await res.json() : await res.text();
+  if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+const API = {
+  auth: {
+    login: (email, password) => api("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    login2FA: (tempToken, code) => api("/auth/login/2fa", { method: "POST", body: JSON.stringify({ tempToken, code }) }),
+    logout: () => api("/auth/logout", { method: "POST" }),
+    me: () => api("/auth/me"),
+    setup2FA: () => api("/auth/2fa/setup", { method: "POST" }),
+    enable2FA: (code) => api("/auth/2fa/enable", { method: "POST", body: JSON.stringify({ code }) }),
+    disable2FA: () => api("/auth/2fa/disable", { method: "POST" }),
+    changePassword: (currentPassword, newPassword) => api("/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) })
+  },
+  users: {
+    list: () => api("/users"),
+    create: (data) => api("/users", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/users/${id}`, { method: "DELETE" })
+  },
+  campaigns: {
+    list: () => api("/campaigns"),
+    create: (data) => api("/campaigns", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/campaigns/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/campaigns/${id}`, { method: "DELETE" })
+  },
+  leads: {
+    list: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/leads?${qs}`);
+    },
+    next: () => api("/leads/next", { method: "POST" }),
+    reveal: (id) => api(`/leads/${id}/reveal`, { method: "POST" }),
+    importCsv: (rows, campaignName) => api("/leads/import", { method: "POST", body: JSON.stringify({ rows, campaignName }) }),
+    delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
+  },
+  attempts: {
+    create: (data) => api("/attempts", { method: "POST", body: JSON.stringify(data) }),
+    list: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/attempts?${qs}`);
+    }
+  },
+  audit: {
+    list: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/audit?${qs}`);
+    }
+  },
+  alerts: {
+    list: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/alerts?${qs}`);
+    },
+    update: (id, data) => api(`/alerts/${id}`, { method: "PUT", body: JSON.stringify(data) })
+  },
+  settings: {
+    get: () => api("/settings"),
+    update: (data) => api("/settings", { method: "PUT", body: JSON.stringify(data) })
+  },
+  ipWhitelist: {
+    list: () => api("/ip-whitelist"),
+    create: (data) => api("/ip-whitelist", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/ip-whitelist/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/ip-whitelist/${id}`, { method: "DELETE" })
+  },
+  dashboard: {
+    stats: () => api("/dashboard/stats"),
+    agentPerformance: () => api("/dashboard/agent-performance"),
+    dailyActivity: () => api("/dashboard/daily-activity")
+  },
+  export: {
+    leads: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return fetch(`${API_BASE}/api/export/leads?${qs}`, {
+        headers: { "Authorization": `Bearer ${getToken()}` }
+      });
+    }
+  }
+};
