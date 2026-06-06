@@ -18,7 +18,7 @@ function backup() {
   const filename = `leadguard-backup-${timestamp}.sql`;
   const filepath = path.join(BACKUP_DIR, filename);
 
-  const cmd = `pg_dump -h ${config.db.host} -p ${config.db.port} -U ${config.db.user} -d ${config.db.name} -f "${filepath}"`;
+  const cmd = `pg_dump -h ${config.db.host} -p ${config.db.port} -U ${config.db.user} -d ${config.db.database || config.db.name} -f "${filepath}"`;
 
   exec(cmd, { env: { ...process.env, PGPASSWORD: config.db.password } }, (err, stdout, stderr) => {
     if (err) {

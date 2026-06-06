@@ -9,7 +9,7 @@ module.exports = {
   } : {
     host: process.env.DB_HOST || "localhost",
     port: parseInt(process.env.DB_PORT) || 5432,
-    name: process.env.DB_NAME || "leadguard",
+    database: process.env.DB_NAME || "leadguard",
     user: process.env.DB_USER || "postgres",
     password: process.env.DB_PASSWORD || "postgres"
   },

@@ -45,6 +45,7 @@ async function logout() {
   try { await API.auth.logout(); } catch {}
   localStorage.removeItem("leadguard_token");
   localStorage.removeItem("leadguard_user");
+  if (typeof closeSidebar === "function") closeSidebar();
   window.location.href = "/login.html";
 }
 
