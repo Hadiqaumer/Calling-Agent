@@ -5,7 +5,7 @@ const router = express.Router();
 
 router.use(authenticate);
 
-router.get("/leads", requireRole("super_admin", "manager"), async (req, res) => {
+router.get("/leads", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
   const { campaign_id, status } = req.query;
   let sql = `SELECT l.phone, l.name, l.city, l.source, l.status, l.attempts, l.last_note, c.name as campaign_name, l.created_at
              FROM leads l

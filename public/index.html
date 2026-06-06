@@ -12,8 +12,9 @@
   <div id="app">
     <div id="toastContainer"></div>
 
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
     <div class="app-shell" id="appShell" style="display:none;">
-      <aside class="sidebar">
+      <aside class="sidebar" id="sidebar">
         <div class="brand">
           <div class="brand-mark">LG</div>
           <div>
@@ -36,18 +37,18 @@
         </nav>
 
         <button class="logout-btn" id="logoutBtn">Logout</button>
-
-        <div class="sidebar-card">
-          <span class="eyebrow">Data Protection</span>
-          <strong>PostgreSQL backend. JWT auth. 2FA. IP whitelist. Immutable audit logs.</strong>
-        </div>
       </aside>
 
       <main>
         <section class="topbar">
-          <div>
-            <p class="eyebrow">LeadGuard v2.0 Production</p>
-            <h2 id="pageTitle">Agent Desk</h2>
+          <div class="topbar-left">
+            <button class="hamburger" id="hamburgerBtn" aria-label="Menu">
+              <span></span><span></span><span></span>
+            </button>
+            <div>
+              <p class="eyebrow">LeadGuard v2.0 Production</p>
+              <h2 id="pageTitle">Agent Desk</h2>
+            </div>
           </div>
           <div class="topbar-actions">
             <span id="connectionStatus" class="status-dot online" title="Connected"></span>
@@ -242,10 +243,6 @@
                 <input id="maxRevealLimit" type="number" min="1" value="80">
               </label>
               <label class="toggle">
-                <input id="watermarkToggle" type="checkbox" checked>
-                <span>Show screen watermark</span>
-              </label>
-              <label class="toggle">
                 <input id="copyToggle" type="checkbox" checked>
                 <span>Allow one-number copy button</span>
               </label>
@@ -370,7 +367,6 @@
     </div>
   </div>
 
-  <div id="watermark" class="watermark"></div>
   <script src="/js/api.js"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/dashboard.js"></script>

@@ -2,7 +2,7 @@ let activeView = "agentView";
 let currentLead = null;
 let socket = null;
 let leadsPage = 1;
-let policy = { maxRevealsPerHour: 80, watermark: true, allowCopyButton: true };
+let policy = { maxRevealsPerHour: 80, allowCopyButton: true };
 
 function toast(message, type = "info") {
   const container = document.querySelector("#toastContainer");
@@ -30,6 +30,10 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
 }
 
+function escapeJsString(value) {
+  return String(value ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+}
+
 // Modal system
 function openModal(title, bodyHtml, footerHtml = "") {
   document.querySelector("#modalTitle").textContent = title;
@@ -47,6 +51,218 @@ document.querySelector("#modalOverlay").addEventListener("click", e => {
   if (e.target === document.querySelector("#modalOverlay")) closeModal();
 });
 
+// Modal footer event delegation
+document.querySelector("#modalFooter").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+
+  if (action === "createUser") {
+    try {
+      await API.users.create({
+        name: document.querySelector("#newName").value,
+        email: document.querySelector("#newEmail").value,
+        password: document.querySelector("#newPassword").value,
+        role: document.querySelector("#newRole").value
+      });
+      closeModal();
+      loadUsers();
+      toast("User created", "success");
+    } catch (err) {
+      console.error("Create user error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (action === "saveUser") {
+    try {
+      await API.users.update(id, {
+        name: document.querySelector("#editName").value,
+        email: document.querySelector("#editEmail").value,
+        role: document.querySelector("#editRole").value,
+        active: document.querySelector("#editActive").checked
+      });
+      closeModal();
+      loadUsers();
+      toast("User updated", "success");
+    } catch (err) {
+      console.error("Update user error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (action === "createCampaign") {
+    try {
+      await API.campaigns.create({ name: document.querySelector("#newCName").value });
+      closeModal();
+      loadCampaigns();
+      toast("Campaign created", "success");
+    } catch (err) {
+      console.error("Create campaign error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (action === "saveCampaign") {
+    try {
+      await API.campaigns.update(id, {
+        name: document.querySelector("#editCName").value,
+        status: document.querySelector("#editCStatus").value
+      });
+      closeModal();
+      loadCampaigns();
+      toast("Campaign updated", "success");
+    } catch (err) {
+      console.error("Update campaign error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (action === "createIP") {
+    try {
+      await API.ipWhitelist.create({
+        ip_address: document.querySelector("#newIP").value,
+        description: document.querySelector("#newIPDesc").value
+      });
+      closeModal();
+      loadIPWhitelist();
+      toast("IP added", "success");
+    } catch (err) {
+      console.error("Create IP error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (action === "changePassword") {
+    try {
+      await API.auth.changePassword(document.querySelector("#currPass").value, document.querySelector("#newPass").value);
+      closeModal();
+      toast("Password changed. Please login again.", "success");
+      setTimeout(logout, 2000);
+    } catch (err) {
+      console.error("Change password error:", err);
+      toast(err.message, "error");
+    }
+  }
+});
+
+// Table event delegation for edit/delete
+document.querySelector("#userTable")?.addEventListener("click", async e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+
+  if (btn.dataset.userEdit) {
+    const data = JSON.parse(btn.dataset.userEdit);
+    openModal("Edit User", `
+      <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(data.name)}"></label>
+      <label class="field"><span>Email</span><input id="editEmail" value="${escapeHtml(data.email)}"></label>
+      <label class="field"><span>Role</span>
+        <select id="editRole">
+          <option value="super_admin" ${data.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+          <option value="manager" ${data.role === 'manager' ? 'selected' : ''}>Manager</option>
+          <option value="team_leader" ${data.role === 'team_leader' ? 'selected' : ''}>Team Leader</option>
+          <option value="agent" ${data.role === 'agent' ? 'selected' : ''}>Agent</option>
+          <option value="auditor" ${data.role === 'auditor' ? 'selected' : ''}>Auditor</option>
+        </select>
+      </label>
+      <label class="toggle"><input id="editActive" type="checkbox" ${data.active ? 'checked' : ''}><span>Active</span></label>
+    `, `<button class="primary" data-action="saveUser" data-id="${data.id}">Save</button>`);
+  }
+
+  if (btn.dataset.userDelete) {
+    if (!confirm("Delete this user?")) return;
+    try {
+      await API.users.delete(btn.dataset.userDelete);
+      loadUsers();
+      toast("User deleted", "success");
+    } catch (err) {
+      console.error("Delete user error:", err);
+      toast(err.message, "error");
+    }
+  }
+});
+
+document.querySelector("#campaignTable")?.addEventListener("click", async e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+
+  if (btn.dataset.campaignEdit) {
+    const data = JSON.parse(btn.dataset.campaignEdit);
+    openModal("Edit Campaign", `
+      <label class="field"><span>Name</span><input id="editCName" value="${escapeHtml(data.name)}"></label>
+      <label class="field"><span>Status</span>
+        <select id="editCStatus">
+          <option value="active" ${data.status === 'active' ? 'selected' : ''}>Active</option>
+          <option value="paused" ${data.status === 'paused' ? 'selected' : ''}>Paused</option>
+          <option value="archived" ${data.status === 'archived' ? 'selected' : ''}>Archived</option>
+        </select>
+      </label>
+    `, `<button class="primary" data-action="saveCampaign" data-id="${data.id}">Save</button>`);
+  }
+
+  if (btn.dataset.campaignDelete) {
+    if (!confirm("Delete this campaign?")) return;
+    try {
+      await API.campaigns.delete(btn.dataset.campaignDelete);
+      loadCampaigns();
+      toast("Campaign deleted", "success");
+    } catch (err) {
+      console.error("Delete campaign error:", err);
+      toast(err.message, "error");
+    }
+  }
+});
+
+document.querySelector("#ipTable")?.addEventListener("click", async e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+
+  if (btn.dataset.ipToggle) {
+    const { id, active } = JSON.parse(btn.dataset.ipToggle);
+    try {
+      await API.ipWhitelist.update(id, { active: !active });
+      loadIPWhitelist();
+      toast("IP updated", "success");
+    } catch (err) {
+      console.error("Toggle IP error:", err);
+      toast(err.message, "error");
+    }
+  }
+
+  if (btn.dataset.ipDelete) {
+    if (!confirm("Delete this IP?")) return;
+    try {
+      await API.ipWhitelist.delete(btn.dataset.ipDelete);
+      loadIPWhitelist();
+      toast("IP deleted", "success");
+    } catch (err) {
+      console.error("Delete IP error:", err);
+      toast(err.message, "error");
+    }
+  }
+});
+
+// Mobile sidebar toggle
+const hamburgerBtn = document.querySelector("#hamburgerBtn");
+const sidebar = document.querySelector("#sidebar");
+const sidebarOverlay = document.querySelector("#sidebarOverlay");
+
+function openSidebar() {
+  sidebar.classList.add("open");
+  sidebarOverlay.classList.add("open");
+  document.body.style.overflow = "hidden";
+}
+
+function closeSidebar() {
+  sidebar.classList.remove("open");
+  sidebarOverlay.classList.remove("open");
+  document.body.style.overflow = "";
+}
+
+hamburgerBtn?.addEventListener("click", openSidebar);
+sidebarOverlay?.addEventListener("click", closeSidebar);
+
 // Navigation
 document.querySelectorAll(".nav-button").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -55,6 +271,7 @@ document.querySelectorAll(".nav-button").forEach(btn => {
     activeView = view;
     updateNav();
     renderView();
+    closeSidebar();
   });
 });
 
@@ -303,11 +520,9 @@ async function loadSecurity() {
     ]);
 
     policy.maxRevealsPerHour = settingsData.maxRevealsPerHour ? parseInt(settingsData.maxRevealsPerHour) : 80;
-    policy.watermark = settingsData.watermark === "true";
     policy.allowCopyButton = settingsData.allowCopyButton === "true";
 
     document.querySelector("#maxRevealLimit").value = policy.maxRevealsPerHour;
-    document.querySelector("#watermarkToggle").checked = policy.watermark;
     document.querySelector("#copyToggle").checked = policy.allowCopyButton;
 
     const box = document.querySelector("#securityAlerts");
@@ -341,16 +556,13 @@ async function loadSecurity() {
 
 document.querySelector("#savePolicyBtn").addEventListener("click", async () => {
   policy.maxRevealsPerHour = Number(document.querySelector("#maxRevealLimit").value || 80);
-  policy.watermark = document.querySelector("#watermarkToggle").checked;
   policy.allowCopyButton = document.querySelector("#copyToggle").checked;
 
   try {
     await API.settings.update({
       maxRevealsPerHour: policy.maxRevealsPerHour,
-      watermark: policy.watermark,
       allowCopyButton: policy.allowCopyButton
     });
-    updateWatermark();
     toast("Policy saved", "success");
   } catch (e) {
     toast(e.message, "error");
@@ -410,26 +622,8 @@ document.querySelector("#changePasswordBtn").addEventListener("click", () => {
     <label class="field"><span>Current Password</span><input type="password" id="currPass" placeholder="Current password"></label>
     <label class="field"><span>New Password</span><input type="password" id="newPass" placeholder="Min 8 chars, uppercase, number, special"></label>
     <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
-  `, `<button class="primary" onclick="changePassword()">Change</button>`);
+  `, `<button class="primary" data-action="changePassword">Change</button>`);
 });
-
-window.changePassword = async function() {
-  const curr = document.querySelector("#currPass").value;
-  const neu = document.querySelector("#newPass").value;
-  try {
-    await API.auth.changePassword(curr, neu);
-    closeModal();
-    toast("Password changed. Please login again.", "success");
-    setTimeout(logout, 2000);
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
-
-function updateWatermark() {
-  const el = document.querySelector("#watermark");
-  el.textContent = policy.watermark ? `${currentUser?.name || ""} | ${currentUser?.id || ""}` : "";
-}
 
 // Admin view - Users
 async function loadUsers() {
@@ -444,93 +638,16 @@ async function loadUsers() {
         <td>${u.totp_enabled ? "ON" : "OFF"}</td>
         <td>${u.active ? "Active" : "Inactive"}</td>
         <td>
-          <button onclick="editUser('${u.id}', '${escapeHtml(u.name)}', '${escapeHtml(u.email)}', '${u.role}', ${u.active})">Edit</button>
-          <button class="danger" onclick="deleteUser('${u.id}')">Delete</button>
+          <button data-user-edit='${escapeHtml(JSON.stringify({ id: u.id, name: u.name, email: u.email, role: u.role, active: u.active }))}'>Edit</button>
+          <button class="danger" data-user-delete="${u.id}">Delete</button>
         </td>
       </tr>
     `).join("");
   } catch (e) {
+    console.error("Load users error:", e);
     toast(e.message, "error");
   }
 }
-
-window.editUser = function(id, name, email, role, active) {
-  openModal("Edit User", `
-    <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(name)}"></label>
-    <label class="field"><span>Email</span><input id="editEmail" value="${escapeHtml(email)}"></label>
-    <label class="field"><span>Role</span>
-      <select id="editRole">
-        <option value="super_admin" ${role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
-        <option value="manager" ${role === 'manager' ? 'selected' : ''}>Manager</option>
-        <option value="team_leader" ${role === 'team_leader' ? 'selected' : ''}>Team Leader</option>
-        <option value="agent" ${role === 'agent' ? 'selected' : ''}>Agent</option>
-        <option value="auditor" ${role === 'auditor' ? 'selected' : ''}>Auditor</option>
-      </select>
-    </label>
-    <label class="toggle"><input id="editActive" type="checkbox" ${active ? 'checked' : ''}><span>Active</span></label>
-  `, `<button class="primary" onclick="saveUser('${id}')">Save</button>`);
-};
-
-window.saveUser = async function(id) {
-  try {
-    await API.users.update(id, {
-      name: document.querySelector("#editName").value,
-      email: document.querySelector("#editEmail").value,
-      role: document.querySelector("#editRole").value,
-      active: document.querySelector("#editActive").checked
-    });
-    closeModal();
-    loadUsers();
-    toast("User updated", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
-
-window.deleteUser = async function(id) {
-  if (!confirm("Delete this user?")) return;
-  try {
-    await API.users.delete(id);
-    loadUsers();
-    toast("User deleted", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
-
-document.querySelector("#addUserBtn").addEventListener("click", () => {
-  openModal("Add User", `
-    <label class="field"><span>Name</span><input id="newName" placeholder="Full name"></label>
-    <label class="field"><span>Email</span><input id="newEmail" placeholder="email@leadguard.com"></label>
-    <label class="field"><span>Password</span><input id="newPassword" type="password" placeholder="Min 8 chars, uppercase, number, special"></label>
-    <label class="field"><span>Role</span>
-      <select id="newRole">
-        <option value="agent">Agent</option>
-        <option value="team_leader">Team Leader</option>
-        <option value="manager">Manager</option>
-        <option value="auditor">Auditor</option>
-        <option value="super_admin">Super Admin</option>
-      </select>
-    </label>
-    <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
-  `, `<button class="primary" onclick="createUser()">Create</button>`);
-});
-
-window.createUser = async function() {
-  try {
-    await API.users.create({
-      name: document.querySelector("#newName").value,
-      email: document.querySelector("#newEmail").value,
-      password: document.querySelector("#newPassword").value,
-      role: document.querySelector("#newRole").value
-    });
-    closeModal();
-    loadUsers();
-    toast("User created", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
 
 // Admin view - Campaigns
 async function loadCampaigns() {
@@ -542,70 +659,16 @@ async function loadCampaigns() {
         <td><span class="status-pill ${c.status === 'active' ? 'converted' : 'neutral'}">${escapeHtml(c.status)}</span></td>
         <td>${formatDate(c.created_at)}</td>
         <td>
-          <button onclick="editCampaign('${c.id}', '${escapeHtml(c.name)}', '${c.status}')">Edit</button>
-          <button class="danger" onclick="deleteCampaign('${c.id}')">Delete</button>
+          <button data-campaign-edit='${escapeHtml(JSON.stringify({ id: c.id, name: c.name, status: c.status }))}'>Edit</button>
+          <button class="danger" data-campaign-delete="${c.id}">Delete</button>
         </td>
       </tr>
     `).join("");
   } catch (e) {
+    console.error("Load campaigns error:", e);
     toast(e.message, "error");
   }
 }
-
-window.editCampaign = function(id, name, status) {
-  openModal("Edit Campaign", `
-    <label class="field"><span>Name</span><input id="editCName" value="${escapeHtml(name)}"></label>
-    <label class="field"><span>Status</span>
-      <select id="editCStatus">
-        <option value="active" ${status === 'active' ? 'selected' : ''}>Active</option>
-        <option value="paused" ${status === 'paused' ? 'selected' : ''}>Paused</option>
-        <option value="archived" ${status === 'archived' ? 'selected' : ''}>Archived</option>
-      </select>
-    </label>
-  `, `<button class="primary" onclick="saveCampaign('${id}')">Save</button>`);
-};
-
-window.saveCampaign = async function(id) {
-  try {
-    await API.campaigns.update(id, {
-      name: document.querySelector("#editCName").value,
-      status: document.querySelector("#editCStatus").value
-    });
-    closeModal();
-    loadCampaigns();
-    toast("Campaign updated", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
-
-window.deleteCampaign = async function(id) {
-  if (!confirm("Delete this campaign?")) return;
-  try {
-    await API.campaigns.delete(id);
-    loadCampaigns();
-    toast("Campaign deleted", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
-
-document.querySelector("#addCampaignBtn").addEventListener("click", () => {
-  openModal("Add Campaign", `
-    <label class="field"><span>Name</span><input id="newCName" placeholder="Campaign name"></label>
-  `, `<button class="primary" onclick="createCampaign()">Create</button>`);
-});
-
-window.createCampaign = async function() {
-  try {
-    await API.campaigns.create({ name: document.querySelector("#newCName").value });
-    closeModal();
-    loadCampaigns();
-    toast("Campaign created", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
 
 // Admin view - IP Whitelist
 async function loadIPWhitelist() {
@@ -618,58 +681,49 @@ async function loadIPWhitelist() {
           <td>${escapeHtml(ip.description)}</td>
           <td>${ip.active ? "Active" : "Inactive"}</td>
           <td>
-            <button onclick="toggleIP('${ip.id}', ${!ip.active})">${ip.active ? 'Disable' : 'Enable'}</button>
-            <button class="danger" onclick="deleteIP('${ip.id}')">Delete</button>
+            <button data-ip-toggle='${escapeHtml(JSON.stringify({ id: ip.id, active: ip.active }))}'>${ip.active ? 'Disable' : 'Enable'}</button>
+            <button class="danger" data-ip-delete="${ip.id}">Delete</button>
           </td>
         </tr>
       `).join("")
       : `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No IP restrictions. All IPs allowed.</td></tr>`;
   } catch (e) {
+    console.error("Load IP whitelist error:", e);
     toast(e.message, "error");
   }
 }
 
-window.toggleIP = async function(id, active) {
-  try {
-    await API.ipWhitelist.update(id, { active });
-    loadIPWhitelist();
-    toast("IP updated", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
+document.querySelector("#addUserBtn").addEventListener("click", () => {
+  openModal("Add User", `
+    <label class="field"><span>Name</span><input id="newName" placeholder="Enter your name"></label>
+    <label class="field"><span>Email</span><input id="newEmail" placeholder="Enter your email"></label>
+    <label class="field"><span>Password</span><input id="newPassword" type="password" placeholder="Enter your password"></label>
+    <label class="field"><span>Role</span>
+      <select id="newRole">
+      <option value="select">Select Role</option>
+        <option value="agent">Agent</option>
+        <option value="team_leader">Team Leader</option>
+        <option value="manager">Manager</option>
+        <option value="auditor">Auditor</option>
+        <option value="super_admin">Super Admin</option>
+      </select>
+    </label>
+    <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
+  `, `<button class="primary" data-action="createUser">Create</button>`);
+});
 
-window.deleteIP = async function(id) {
-  if (!confirm("Delete this IP?")) return;
-  try {
-    await API.ipWhitelist.delete(id);
-    loadIPWhitelist();
-    toast("IP deleted", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
+document.querySelector("#addCampaignBtn").addEventListener("click", () => {
+  openModal("Add Campaign", `
+    <label class="field"><span>Name</span><input id="newCName" placeholder="Campaign name"></label>
+  `, `<button class="primary" data-action="createCampaign">Create</button>`);
+});
 
 document.querySelector("#addIPBtn").addEventListener("click", () => {
   openModal("Add IP Address", `
     <label class="field"><span>IP Address</span><input id="newIP" placeholder="192.168.1.100"></label>
     <label class="field"><span>Description</span><input id="newIPDesc" placeholder="Office Network"></label>
-  `, `<button class="primary" onclick="createIP()">Add</button>`);
+  `, `<button class="primary" data-action="createIP">Add</button>`);
 });
-
-window.createIP = async function() {
-  try {
-    await API.ipWhitelist.create({
-      ip_address: document.querySelector("#newIP").value,
-      description: document.querySelector("#newIPDesc").value
-    });
-    closeModal();
-    loadIPWhitelist();
-    toast("IP added", "success");
-  } catch (e) {
-    toast(e.message, "error");
-  }
-};
 
 // Render view
 function renderView() {
@@ -708,7 +762,6 @@ document.addEventListener("copy", (event) => {
   const ok = await initAuth();
   if (!ok) return;
   updateNav();
-  updateWatermark();
   initSocket();
   renderView();
 })();

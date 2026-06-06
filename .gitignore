@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Binaries
+ngrok.exe
+ngrok.zip
+cloudflared.exe
+
+# Generated
+backups/
+import-leads.csv
+start-leadguard.bat
+ecosystem.config.js
+
+# Data
+data/*.db
