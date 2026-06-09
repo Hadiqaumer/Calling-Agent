@@ -582,3 +582,32 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
     margin: 10px;
   }
 }
+
+/* Timer display */
+.timer-display {
+  font-family: "Courier New", monospace;
+  letter-spacing: 2px;
+  padding: 6px 14px;
+  background: var(--soft);
+  border-radius: 8px;
+  display: inline-block;
+}
+
+/* Late popup emphasis */
+#latePopup .modal-body p {
+  margin: 0;
+}
+
+/* Reports view metric grid inside panel */
+#responseSummary .metric-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 768px) {
+  .timer-display {
+    font-size: 16px;
+  }
+  #responseSummary .metric-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

@@ -17,7 +17,7 @@ function authenticate(req, res, next) {
     // Check session in database (revoked? expired?)
     const tokenHash = hashToken(token);
     query(
-      `SELECT s.*, u.id as uid, u.name, u.email, u.role, u.active, u.totp_enabled
+      `SELECT s.*, u.id as uid, u.name, u.email, u.role, u.active, u.totp_enabled, u.branch_id
        FROM sessions s
        JOIN users u ON s.user_id = u.id
        WHERE s.token_hash = $1 AND s.revoked = false AND s.expires_at > NOW()`,
@@ -40,7 +40,8 @@ function authenticate(req, res, next) {
         name: session.name,
         email: session.email,
         role: session.role,
-        totpEnabled: session.totp_enabled
+        totpEnabled: session.totp_enabled,
+        branch_id: session.branch_id
       };
       req.sessionId = session.id;
       next();

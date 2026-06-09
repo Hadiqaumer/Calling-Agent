@@ -142,6 +142,49 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_alerts_status ON security_alerts(status);
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)`
+  },
+  {
+    id: 11,
+    name: "add_call_timing_to_attempts",
+    sql: `ALTER TABLE attempts ADD COLUMN IF NOT EXISTS call_start_at TIMESTAMP;
+      ALTER TABLE attempts ADD COLUMN IF NOT EXISTS call_duration_seconds INTEGER DEFAULT 0;
+      CREATE INDEX IF NOT EXISTS idx_attempts_start ON attempts(call_start_at)`
+  },
+  {
+    id: 12,
+    name: "add_lead_call_start",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS call_start_at TIMESTAMP;
+      CREATE INDEX IF NOT EXISTS idx_leads_call_start ON leads(call_start_at)`
+  },
+  {
+    id: 13,
+    name: "create_branches_table",
+    sql: `CREATE TABLE IF NOT EXISTS branches (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name VARCHAR(255) NOT NULL,
+      location VARCHAR(255),
+      active BOOLEAN DEFAULT true,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 14,
+    name: "add_branch_id_to_users",
+    sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS branch_id UUID REFERENCES branches(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id)`
+  },
+  {
+    id: 15,
+    name: "add_branch_id_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS branch_id UUID REFERENCES branches(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_leads_branch ON leads(branch_id)`
+  },
+  {
+    id: 16,
+    name: "add_branch_id_to_campaigns",
+    sql: `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS branch_id UUID REFERENCES branches(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_campaigns_branch ON campaigns(branch_id)`
   }
 ];
 

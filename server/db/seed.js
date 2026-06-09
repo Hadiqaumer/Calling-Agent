@@ -11,6 +11,18 @@ async function seed() {
     return;
   }
 
+  // Seed default branch
+  const { rows: branchCount } = await query("SELECT COUNT(*) as count FROM branches");
+  let defaultBranchId = null;
+  if (parseInt(branchCount[0].count) === 0) {
+    const branchRes = await query(
+      "INSERT INTO branches (name, location) VALUES ($1, $2) RETURNING id",
+      ["Main Branch", "Head Office"]
+    );
+    defaultBranchId = branchRes.rows[0].id;
+    console.log("Seeded default branch.");
+  }
+
   // Seed users if missing
   if (parseInt(userCount[0].count) === 0) {
     const defaultUsers = [
@@ -29,8 +41,8 @@ async function seed() {
     for (const u of defaultUsers) {
       const hash = await bcrypt.hash(u.password, config.bcrypt.rounds);
       await query(
-        "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)",
-        [u.name, u.email.toLowerCase(), hash, u.role]
+        "INSERT INTO users (name, email, password_hash, role, branch_id) VALUES ($1, $2, $3, $4, $5)",
+        [u.name, u.email.toLowerCase(), hash, u.role, defaultBranchId]
       );
     }
     console.log("Seeded default users.");

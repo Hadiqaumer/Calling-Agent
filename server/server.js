@@ -25,6 +25,10 @@ const dashboardRoutes = require("./routes/dashboard");
 const exportRoutes = require("./routes/export");
 const settingsRoutes = require("./routes/settings");
 const ipWhitelistRoutes = require("./routes/ip-whitelist");
+const reportRoutes = require("./routes/reports");
+const branchRoutes = require("./routes/branches");
+const { sendEodReport } = require("./utils/email");
+const cron = require("node-cron");
 
 const app = express();
 let server;
@@ -45,10 +49,22 @@ app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 app.use(morgan(config.env === "production" ? "combined" : "dev"));
 
-// Rate limiting
+// Rate limiting - per user (JWT) so multiple agents behind same IP don't block each other
+function getRateLimitKey(req) {
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith("Bearer ")) {
+    try {
+      const payload = JSON.parse(Buffer.from(auth.split(".")[1], "base64").toString());
+      if (payload && payload.userId) return `user-${payload.userId}`;
+    } catch {}
+  }
+  return req.ip;
+}
+
 const limiter = rateLimit({
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.max,
+  keyGenerator: getRateLimitKey,
   message: { error: "Too many requests, please try again later." }
 });
 app.use(limiter);
@@ -73,6 +89,8 @@ app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/export", exportRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/ip-whitelist", ipWhitelistRoutes);
+app.use("/api/reports", reportRoutes);
+app.use("/api/branches", branchRoutes);
 
 // Health check
 app.get("/health", (req, res) => {
@@ -97,6 +115,15 @@ async function start() {
   await runMigrations();
   await seed();
   scheduleBackups();
+
+  // Schedule EOD email report
+  if (config.email.enabled) {
+    cron.schedule(config.email.eodCron, () => {
+      console.log("[Cron] Running daily sheet email...");
+      sendEodReport();
+    });
+    console.log(`[Cron] Daily sheet email scheduled: ${config.email.eodCron} (5:00 PM)`);
+  }
 
   if (config.https.enabled && fs.existsSync(config.https.keyPath) && fs.existsSync(config.https.certPath)) {
     const key = fs.readFileSync(config.https.keyPath);

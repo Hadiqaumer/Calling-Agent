@@ -13,7 +13,7 @@ const defaultState = {
     { id: "u-admin", name: "Sohail Admin", role: "super_admin", active: true },
     { id: "u-manager", name: "Sales Manager", role: "manager", active: true },
     { id: "u-leader", name: "Team Leader", role: "team_leader", active: true },
-    { id: "u-a1", name: "Agent 1", role: "agent", active: true },
+    { id: "u-a1", name: "Ali", role: "agent", active: true },
     { id: "u-a2", name: "Agent 2", role: "agent", active: true },
     { id: "u-a3", name: "Agent 3", role: "agent", active: true },
     { id: "u-a4", name: "Agent 4", role: "agent", active: true },
@@ -174,6 +174,13 @@ function lockLeadForUser(lead, user) {
   addAudit("lead_locked", lead.id, "Lead opened for one-number calling");
 }
 
+function getNextLeadForUser(user) {
+  const lead = eligibleLeadFor(user);
+  if (!lead) return null;
+  lockLeadForUser(lead, user);
+  return lead;
+}
+
 function submitLeadStatus(lead, status, note, callbackAt) {
   const user = currentUser();
   const attempt = {
@@ -206,7 +213,7 @@ function submitLeadStatus(lead, status, note, callbackAt) {
   } else if (status === "interested") {
     lead.status = "in_progress";
     lead.assignedTo = user.id;
-    lead.visibleAt = new Date().toISOString();
+    lead.visibleAt = new Date(nowMs() + 5 * 60 * 1000).toISOString();
   } else if (status === "converted") {
     lead.status = "converted";
     lead.assignedTo = user.id;
@@ -532,6 +539,11 @@ document.querySelector("#submitStatusBtn").addEventListener("click", () => {
   );
   document.querySelector("#noteInput").value = "";
   document.querySelector("#callbackAt").value = "";
+
+  const nextLead = getNextLeadForUser(user);
+  if (!nextLead) {
+    addAudit("no_lead_available", null, "No eligible lead available after submit");
+  }
   render();
 });
 
@@ -543,6 +555,17 @@ document.querySelector("#uploadBtn").addEventListener("click", async () => {
   }
   const result = importCsv(await file.text(), document.querySelector("#campaignName").value.trim());
   document.querySelector("#uploadResult").textContent = result.message;
+  render();
+});
+
+document.querySelector("#agentUploadBtn").addEventListener("click", async () => {
+  const file = document.querySelector("#agentCsvFile").files[0];
+  if (!file) {
+    document.querySelector("#agentUploadResult").textContent = "Choose a CSV file first.";
+    return;
+  }
+  const result = importCsv(await file.text(), document.querySelector("#agentCampaignName").value.trim());
+  document.querySelector("#agentUploadResult").textContent = result.message;
   render();
 });
 

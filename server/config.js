@@ -38,12 +38,23 @@ module.exports = {
   },
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-    max: parseInt(process.env.RATE_LIMIT_MAX) || 300
+    max: parseInt(process.env.RATE_LIMIT_MAX) || 10000
   },
   backup: {
     enabled: process.env.BACKUP_ENABLED === "true",
     intervalHours: parseInt(process.env.BACKUP_INTERVAL_HOURS) || 24,
     retentionDays: parseInt(process.env.BACKUP_RETENTION_DAYS) || 7,
     dir: process.env.BACKUP_DIR || "./backups"
+  },
+  email: {
+    enabled: process.env.EMAIL_ENABLED === "true",
+    smtpHost: process.env.SMTP_HOST || "smtp.gmail.com",
+    smtpPort: parseInt(process.env.SMTP_PORT) || 587,
+    smtpUser: process.env.SMTP_USER || "",
+    smtpPass: process.env.SMTP_PASS || "",
+    fromName: process.env.EMAIL_FROM_NAME || "LeadGuard Reports",
+    fromAddress: process.env.EMAIL_FROM_ADDRESS || "noreply@leadguard.com",
+    ownerEmail: process.env.OWNER_EMAIL || "",
+    eodCron: process.env.EMAIL_EOD_CRON || "0 17 * * *"
   }
 };

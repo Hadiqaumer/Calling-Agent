@@ -92,6 +92,15 @@
             </label>
 
             <button id="submitStatusBtn" class="primary full">Submit Status</button>
+
+            <div class="section-divider"></div>
+            <div class="upload-zone agent-upload">
+              <span>Upload leads from agent desk</span>
+              <input id="agentCsvFile" type="file" accept=".csv,text/csv">
+              <input id="agentCampaignName" type="text" placeholder="Campaign name">
+              <button id="agentUploadBtn" class="secondary full">Upload CSV</button>
+              <div id="agentUploadResult" class="result-text"></div>
+            </div>
           </section>
 
           <section class="panel">
@@ -118,6 +127,7 @@
               <div>
                 <p class="eyebrow">Upload batch</p>
                 <h3>CSV lead import</h3>
+                <p class="help-text">Only Manager or Admin users can import CSV leads.</p>
               </div>
             </div>
             <div class="upload-zone">

@@ -7,12 +7,21 @@ router.use(authenticate);
 
 router.get("/stats", async (req, res) => {
   try {
-    const totalLeads = await query("SELECT COUNT(*) as count FROM leads");
-    const pendingLeads = await query("SELECT COUNT(*) as count FROM leads WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress')");
-    const lockedLeads = await query("SELECT COUNT(*) as count FROM leads WHERE status = 'locked'");
-    const convertedLeads = await query("SELECT COUNT(*) as count FROM leads WHERE status = 'converted'");
-    const closedLeads = await query("SELECT COUNT(*) as count FROM leads WHERE status IN ('closed','do_not_call','invalid')");
-    const activeAgents = await query("SELECT COUNT(*) as count FROM users WHERE role = 'agent' AND active = true");
+    const { branch_id } = req.query;
+    let leadWhere = "";
+    let userWhere = "";
+    const params = [];
+    if (branch_id) {
+      leadWhere = "WHERE branch_id = $1";
+      userWhere = "AND branch_id = $1";
+      params.push(branch_id);
+    }
+    const totalLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere}`, params);
+    const pendingLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status IN ('new','retry_scheduled','callback_scheduled','in_progress')`, params);
+    const lockedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status = 'locked'`, params);
+    const convertedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status = 'converted'`, params);
+    const closedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status IN ('closed','do_not_call','invalid')`, params);
+    const activeAgents = await query(`SELECT COUNT(*) as count FROM users WHERE role = 'agent' AND active = true ${userWhere}`, branch_id ? params : []);
     const openAlerts = await query("SELECT COUNT(*) as count FROM security_alerts WHERE status = 'open'");
 
     res.json({
@@ -31,16 +40,22 @@ router.get("/stats", async (req, res) => {
 
 router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
   try {
-    const { rows } = await query(`
+    const { branch_id } = req.query;
+    let sql = `
       SELECT u.id, u.name,
         (SELECT COUNT(*) FROM audit_logs WHERE user_id = u.id AND action = 'number_revealed') as viewed,
         (SELECT COUNT(*) FROM attempts WHERE user_id = u.id) as completed,
         (SELECT COUNT(*) FROM attempts WHERE user_id = u.id AND status = 'converted') as converted,
         (SELECT COUNT(*) FROM security_alerts WHERE user_id = u.id) as flags
       FROM users u
-      WHERE u.role = 'agent' AND u.active = true
-      ORDER BY u.name
-    `);
+      WHERE u.role = 'agent' AND u.active = true`;
+    const params = [];
+    if (branch_id) {
+      sql += ` AND u.branch_id = $1`;
+      params.push(branch_id);
+    }
+    sql += ` ORDER BY u.name`;
+    const { rows } = await query(sql, params);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

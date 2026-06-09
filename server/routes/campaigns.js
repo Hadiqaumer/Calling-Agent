@@ -7,7 +7,7 @@ router.use(authenticate);
 
 router.get("/", async (req, res) => {
   try {
-    const { rows } = await query("SELECT * FROM campaigns ORDER BY created_at DESC");
+    const { rows } = await query(`SELECT c.*, b.name as branch_name FROM campaigns c LEFT JOIN branches b ON c.branch_id = b.id ORDER BY c.created_at DESC`);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -15,12 +15,12 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
-  const { name } = req.body;
+  const { name, branch_id } = req.body;
   if (!name) return res.status(400).json({ error: "Campaign name required" });
   try {
     const { rows } = await query(
-      "INSERT INTO campaigns (name) VALUES ($1) RETURNING *",
-      [name]
+      "INSERT INTO campaigns (name, branch_id) VALUES ($1, $2) RETURNING *",
+      [name, branch_id || null]
     );
     res.json(rows[0]);
   } catch (err) {
@@ -29,13 +29,14 @@ router.post("/", requireRole("super_admin", "manager", "team_leader"), async (re
 });
 
 router.put("/:id", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
-  const { name, status } = req.body;
+  const { name, status, branch_id } = req.body;
   const updates = [];
   const params = [];
   let idx = 1;
 
   if (name) { updates.push(`name = $${idx++}`); params.push(name); }
   if (status) { updates.push(`status = $${idx++}`); params.push(status); }
+  if (branch_id !== undefined) { updates.push(`branch_id = $${idx++}`); params.push(branch_id || null); }
   if (updates.length === 0) return res.status(400).json({ error: "Nothing to update" });
   params.push(req.params.id);
 

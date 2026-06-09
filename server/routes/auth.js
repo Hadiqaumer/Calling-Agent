@@ -42,7 +42,7 @@ router.post("/login", async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: false }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: false, branch_id: user.branch_id }
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -77,7 +77,7 @@ router.post("/login/2fa", async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: true }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: true, branch_id: user.branch_id }
     });
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
@@ -95,10 +95,10 @@ router.post("/2fa/setup", authenticate, async (req, res) => {
     await query("UPDATE users SET totp_secret = $1 WHERE id = $2", [secret.base32, req.user.id]);
 
     const qrUrl = speakeasy.otpauthURL({
-      secret: secret.ascii,
+      secret: secret.base32,
       label: req.user.email,
       issuer: config.totp.issuer,
-      encoding: "ascii"
+      encoding: "base32"
     });
 
     const qrDataUrl = await QRCode.toDataURL(qrUrl);

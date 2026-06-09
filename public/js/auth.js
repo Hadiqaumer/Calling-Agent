@@ -54,6 +54,7 @@ function canAccess(view) {
     agentView: ["super_admin", "manager", "team_leader", "agent"],
     leadsView: ["super_admin", "manager", "team_leader", "agent"],
     managerView: ["super_admin", "manager", "team_leader"],
+    reportsView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
     securityView: ["super_admin", "manager", "auditor"],
     adminView: ["super_admin"]
   };

@@ -37,6 +37,14 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
     if (leadRows.length === 0) return res.status(403).json({ error: "Lead not locked by you" });
     const lead = leadRows[0];
 
+    // Calculate call duration from lead call_start_at
+    let callDurationSeconds = 0;
+    let callStartAt = null;
+    if (lead.call_start_at) {
+      callStartAt = new Date(lead.call_start_at);
+      callDurationSeconds = Math.floor((Date.now() - callStartAt.getTime()) / 1000);
+    }
+
     // Check fast status risk
     const { rows: revealRows } = await query(
       `SELECT created_at FROM audit_logs
@@ -49,6 +57,11 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
       if (seconds < 5) {
         await addAlert("warning", user.id, `${user.name} submitted status ${seconds.toFixed(1)}s after reveal`);
       }
+    }
+
+    // Check late response (> 3 minutes)
+    if (callDurationSeconds > 180) {
+      await addAlert("warning", user.id, `${user.name} late response: ${Math.floor(callDurationSeconds / 60)}m ${callDurationSeconds % 60}s on lead ${lead_id}`);
     }
 
     let newStatus = lead.status;
@@ -90,13 +103,13 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
 
     await query(
       `UPDATE leads SET status = $1, assigned_to = $2, locked_by = NULL, locked_until = NULL,
-       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4 WHERE id = $5`,
+       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL WHERE id = $5`,
       [newStatus, assignedTo, note || "", visibleAt, lead_id]
     );
 
     await query(
-      "INSERT INTO attempts (lead_id, user_id, status, note, callback_at) VALUES ($1, $2, $3, $4, $5)",
-      [lead_id, user.id, status, note || "", callback_at || null]
+      "INSERT INTO attempts (lead_id, user_id, status, note, callback_at, call_start_at, call_duration_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      [lead_id, user.id, status, note || "", callback_at || null, callStartAt, callDurationSeconds]
     );
 
     await logAudit(user.id, "status_submitted", lead_id, `Status: ${status}`, getClientIp(req), req.headers["user-agent"]);

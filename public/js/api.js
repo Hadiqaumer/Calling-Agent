@@ -12,6 +12,7 @@ async function api(path, opts = {}) {
   const url = `${API_BASE}/api${path}`;
   const res = await fetch(url, {
     ...opts,
+    cache: "no-store",
     headers: {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${getToken()}`,
@@ -98,6 +99,34 @@ const API = {
     stats: () => api("/dashboard/stats"),
     agentPerformance: () => api("/dashboard/agent-performance"),
     dailyActivity: () => api("/dashboard/daily-activity")
+  },
+  reports: {
+    agentDetail: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/agent-detail?${qs}`);
+    },
+    dncr: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/dncr?${qs}`);
+    },
+    response: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/response?${qs}`);
+    },
+    dailySheet: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/daily-sheet?${qs}`);
+    },
+    myReport: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/my-report?${qs}`);
+    }
+  },
+  branches: {
+    list: () => api("/branches"),
+    create: (data) => api("/branches", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/branches/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/branches/${id}`, { method: "DELETE" })
   },
   export: {
     leads: (params) => {

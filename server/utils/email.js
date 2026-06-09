@@ -1,0 +1,177 @@
+const nodemailer = require("nodemailer");
+const config = require("../config");
+const { query } = require("../db/postgres");
+
+let transporter = null;
+
+function getTransporter() {
+  if (!config.email.enabled || !config.email.smtpUser || !config.email.smtpPass) return null;
+  if (transporter) return transporter;
+  transporter = nodemailer.createTransport({
+    host: config.email.smtpHost,
+    port: config.email.smtpPort,
+    secure: config.email.smtpPort === 465,
+    auth: {
+      user: config.email.smtpUser,
+      pass: config.email.smtpPass
+    }
+  });
+  return transporter;
+}
+
+async function getOwnerEmail() {
+  if (config.email.ownerEmail) return config.email.ownerEmail;
+  try {
+    const { rows } = await query("SELECT value FROM settings WHERE key = 'ownerEmail'");
+    if (rows.length > 0) return rows[0].value;
+  } catch {}
+  return null;
+}
+
+async function sendEodReport() {
+  const transport = getTransporter();
+  if (!transport) {
+    console.log("[Email] Skipping daily sheet: email not configured.");
+    return;
+  }
+
+  const ownerEmail = await getOwnerEmail();
+  if (!ownerEmail) {
+    console.log("[Email] Skipping daily sheet: owner email not set.");
+    return;
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+  const now = new Date().toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  try {
+    // Daily sheet data
+    const { rows: agents } = await query(`
+      SELECT 
+        u.name as agent_name,
+        COUNT(a.id) as total_dialed,
+        COUNT(CASE WHEN a.status IN ('interested','converted','callback') THEN 1 END) as connected,
+        COUNT(CASE WHEN a.status IN ('not_answered','busy','wrong_number','not_interested') THEN 1 END) as not_responded,
+        COUNT(CASE WHEN a.status = 'do_not_call' THEN 1 END) as dnc_count,
+        COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry
+      FROM users u
+      LEFT JOIN attempts a ON a.user_id = u.id AND DATE(a.created_at) = CURRENT_DATE
+      WHERE u.role = 'agent' AND u.active = true
+      GROUP BY u.id, u.name
+      ORDER BY total_dialed DESC
+    `);
+
+    const summary = {
+      total_dialed: agents.reduce((s, r) => s + parseInt(r.total_dialed), 0),
+      connected: agents.reduce((s, r) => s + parseInt(r.connected), 0),
+      not_responded: agents.reduce((s, r) => s + parseInt(r.not_responded), 0),
+      dnc_count: agents.reduce((s, r) => s + parseInt(r.dnc_count), 0),
+      enquiry: agents.reduce((s, r) => s + parseInt(r.enquiry), 0)
+    };
+
+    // DNCR today
+    const { rows: dncList } = await query(`
+      SELECT l.phone, u.name as agent_name, a.note, a.created_at
+      FROM attempts a
+      JOIN leads l ON a.lead_id = l.id
+      JOIN users u ON a.user_id = u.id
+      WHERE a.status = 'do_not_call' AND DATE(a.created_at) = CURRENT_DATE
+      ORDER BY a.created_at DESC
+      LIMIT 50
+    `);
+
+    const subject = `Daily Sheet Report - ${today}`;
+
+    let html = `<div style="font-family:Arial,sans-serif;max-width:800px;margin:0 auto;color:#16201d">`;
+    html += `<div style="background:#0f766e;color:#fff;padding:20px;border-radius:8px 8px 0 0">`;
+    html += `<h1 style="margin:0;font-size:22px">Daily Sheet Report</h1>`;
+    html += `<p style="margin:6px 0 0 0;font-size:13px;opacity:0.9">${now} | Agent-wise Daily Production</p>`;
+    html += `</div>`;
+    html += `<div style="background:#fff;padding:20px;border:1px solid #dbe3df;border-top:none;border-radius:0 0 8px 8px">`;
+
+    // Summary Cards
+    html += `<h3 style="margin-top:0;color:#0f766e">Today Summary</h3>`;
+    html += `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px">`;
+    const cards = [
+      ["Total Dialed", summary.total_dialed, "#0f766e"],
+      ["Connected", summary.connected, "#166534"],
+      ["Not Responded", summary.not_responded, "#a15c07"],
+      ["DNC", summary.dnc_count, "#b42318"],
+      ["Enquiry", summary.enquiry, "#2563eb"]
+    ];
+    for (const [label, value, color] of cards) {
+      html += `<div style="background:#f4f6f5;padding:12px;border-radius:6px;text-align:center">`;
+      html += `<div style="font-size:20px;font-weight:700;color:${color}">${value}</div>`;
+      html += `<div style="font-size:11px;color:#63716d;margin-top:4px">${label}</div>`;
+      html += `</div>`;
+    }
+    html += `</div>`;
+
+    // Daily Sheet Table
+    html += `<h3 style="color:#0f766e">Agent Daily Sheet</h3>`;
+    html += `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
+    html += `<thead><tr style="background:#edf6f4;text-align:left">`;
+    html += `<th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th>`;
+    html += `</tr></thead><tbody>`;
+    for (const a of agents) {
+      html += `<tr style="border-bottom:1px solid #dbe3df">`;
+      html += `<td><strong>${a.agent_name}</strong></td>`;
+      html += `<td>${a.total_dialed}</td>`;
+      html += `<td style="color:#166534">${a.connected}</td>`;
+      html += `<td style="color:#a15c07">${a.not_responded}</td>`;
+      html += `<td style="color:#b42318">${a.dnc_count}</td>`;
+      html += `<td style="color:#2563eb">${a.enquiry}</td>`;
+      html += `</tr>`;
+    }
+    // Total row
+    html += `<tr style="background:#f4f6f5;font-weight:700">`;
+    html += `<td>TOTAL</td>`;
+    html += `<td>${summary.total_dialed}</td>`;
+    html += `<td>${summary.connected}</td>`;
+    html += `<td>${summary.not_responded}</td>`;
+    html += `<td>${summary.dnc_count}</td>`;
+    html += `<td>${summary.enquiry}</td>`;
+    html += `</tr>`;
+    html += `</tbody></table>`;
+
+    // DNCR Section
+    if (dncList.length > 0) {
+      html += `<h3 style="color:#b42318">DNC Numbers Added Today</h3>`;
+      html += `<table border="0" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
+      html += `<thead><tr style="background:#fef2f2;text-align:left">`;
+      html += `<th>Phone</th><th>Agent</th><th>Time</th><th>Note</th>`;
+      html += `</tr></thead><tbody>`;
+      for (const d of dncList) {
+        const time = new Date(d.created_at).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        html += `<tr style="border-bottom:1px solid #dbe3df">`;
+        html += `<td><code>${d.phone}</code></td>`;
+        html += `<td>${d.agent_name}</td>`;
+        html += `<td>${time}</td>`;
+        html += `<td>${d.note || "—"}</td>`;
+        html += `</tr>`;
+      }
+      html += `</tbody></table>`;
+    } else {
+      html += `<p style="color:#63716d;font-size:13px">No DNC numbers added today.</p>`;
+    }
+
+    html += `<div style="margin-top:20px;padding-top:14px;border-top:1px solid #dbe3df;font-size:11px;color:#63716d">`;
+    html += `This daily sheet was automatically generated by LeadGuard Call Center CRM at 5:00 PM.<br>`;
+    html += `For questions, contact your system administrator.`;
+    html += `</div>`;
+    html += `</div></div>`;
+
+    await transport.sendMail({
+      from: `"${config.email.fromName}" <${config.email.fromAddress}>`,
+      to: ownerEmail,
+      subject,
+      html
+    });
+
+    console.log(`[Email] Daily sheet sent to ${ownerEmail}`);
+  } catch (err) {
+    console.error("[Email] Failed to send daily sheet:", err.message);
+  }
+}
+
+module.exports = { sendEodReport, getTransporter };

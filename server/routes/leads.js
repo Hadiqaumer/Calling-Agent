@@ -29,11 +29,12 @@ async function addAlert(severity, userId, message) {
 router.use(authenticate);
 
 router.get("/", async (req, res) => {
-  const { search, status, campaign_id, assigned_to, page = 1, limit = 50 } = req.query;
-  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name
+  const { search, status, campaign_id, assigned_to, branch_id, page = 1, limit = 50 } = req.query;
+  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name, b.name as branch_name
              FROM leads l
              LEFT JOIN campaigns c ON l.campaign_id = c.id
              LEFT JOIN users u ON l.assigned_to = u.id
+             LEFT JOIN branches b ON l.branch_id = b.id
              WHERE 1=1`;
   const params = [];
   let idx = 1;
@@ -46,6 +47,7 @@ router.get("/", async (req, res) => {
   if (status) { sql += ` AND l.status = $${idx++}`; params.push(status); }
   if (campaign_id) { sql += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
   if (assigned_to) { sql += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
+  if (branch_id) { sql += ` AND l.branch_id = $${idx++}`; params.push(branch_id); }
 
   sql += ` ORDER BY l.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
   params.push(parseInt(limit), (parseInt(page) - 1) * parseInt(limit));
@@ -63,14 +65,21 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
   try {
     // Check existing lock
     const { rows: active } = await query(
-      `SELECT * FROM leads WHERE locked_by = $1 AND status = 'locked' AND locked_until > NOW()`,
+      `SELECT l.*, b.name as branch_name FROM leads l LEFT JOIN branches b ON l.branch_id = b.id WHERE locked_by = $1 AND status = 'locked' AND locked_until > NOW()`,
       [user.id]
     );
-    if (active.length > 0) return res.json(active[0]);
+    if (active.length > 0) {
+      const activeLead = active[0];
+      if (!activeLead.revealed) {
+        await query("UPDATE leads SET revealed = true WHERE id = $1", [activeLead.id]);
+        activeLead.revealed = true;
+      }
+      return res.json(activeLead);
+    }
 
     // Find eligible lead
     const { rows: leads } = await query(
-      `SELECT * FROM leads
+      `SELECT l.*, b.name as branch_name FROM leads l LEFT JOIN branches b ON l.branch_id = b.id
        WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress')
        AND visible_at <= NOW()
        AND (locked_by IS NULL OR locked_by = $1 OR locked_until <= NOW())
@@ -84,13 +93,28 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
 
     const lockUntil = new Date(Date.now() + 15 * 60 * 1000);
     await query(
-      `UPDATE leads SET status = 'locked', locked_by = $1, locked_until = $2, assigned_to = $1 WHERE id = $3`,
-      [user.id, lockUntil, lead.id]
+      `UPDATE leads SET status = 'locked', locked_by = $1, locked_until = $2, assigned_to = $1, revealed = true, call_start_at = NOW(), branch_id = COALESCE($4, branch_id) WHERE id = $3`,
+      [user.id, lockUntil, lead.id, user.branch_id || null]
     );
 
     await logAudit(user.id, "lead_locked", lead.id, "Lead opened for one-number calling", getClientIp(req), req.headers["user-agent"]);
+    await logAudit(user.id, "number_revealed", lead.id, "Full number revealed on screen (auto)", getClientIp(req), req.headers["user-agent"]);
+
+    // Check reveal limit
+    const { rows: settings } = await query("SELECT value FROM settings WHERE key = 'maxRevealsPerHour'");
+    const maxReveals = settings.length > 0 ? parseInt(settings[0].value) : 80;
+    const { rows: reveals } = await query(
+      `SELECT COUNT(*) as count FROM audit_logs
+       WHERE user_id = $1 AND action = 'number_revealed' AND created_at > NOW() - INTERVAL '1 hour'`,
+      [user.id]
+    );
+    if (parseInt(reveals[0].count) > maxReveals) {
+      await addAlert("danger", user.id, `${user.name} exceeded reveal limit: ${reveals[0].count} in one hour`);
+    }
+
     emit(req.app.get("io"), "lead_locked", { leadId: lead.id, userId: user.id });
-    res.json({ ...lead, status: "locked", locked_by: user.id, locked_until: lockUntil, assigned_to: user.id });
+    emit(req.app.get("io"), "number_revealed", { leadId: lead.id, userId: user.id });
+    res.json({ ...lead, status: "locked", locked_by: user.id, locked_until: lockUntil, assigned_to: user.id, revealed: true, call_start_at: new Date() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
