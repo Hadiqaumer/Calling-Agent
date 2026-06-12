@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const speakeasy = require("speakeasy");
 const QRCode = require("qrcode");
+const crypto = require("crypto");
 const config = require("../config");
 const { query } = require("../db/postgres");
 const { validatePassword, getClientIp, hashToken } = require("../utils/security");
@@ -161,6 +162,26 @@ router.post("/logout", authenticate, async (req, res) => {
 // Me
 router.get("/me", authenticate, (req, res) => {
   res.json({ user: req.user });
+});
+
+// Forgot password
+router.post("/forgot-password", async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: "Email required" });
+
+  try {
+    const { rows } = await query("SELECT * FROM users WHERE email = $1 AND active = true", [email.toLowerCase().trim()]);
+    if (rows.length === 0) return res.status(404).json({ error: "Account not found" });
+
+    const tempPassword = crypto.randomBytes(6).toString("hex"); // 12 chars
+    const hash = await bcrypt.hash(tempPassword, config.bcrypt.rounds);
+    await query("UPDATE users SET password_hash = $1 WHERE id = $2", [hash, rows[0].id]);
+
+    res.json({ success: true, tempPassword, message: "Use this temporary password to login and change it immediately." });
+  } catch (err) {
+    console.error("Forgot password error:", err);
+    res.status(500).json({ error: "Failed to reset password" });
+  }
 });
 
 // Change password

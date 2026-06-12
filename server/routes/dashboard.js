@@ -38,9 +38,10 @@ router.get("/stats", async (req, res) => {
   }
 });
 
-router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent"), async (req, res) => {
   try {
     const { branch_id } = req.query;
+    const user = req.user;
     let sql = `
       SELECT u.id, u.name,
         (SELECT COUNT(*) FROM audit_logs WHERE user_id = u.id AND action = 'number_revealed') as viewed,
@@ -50,8 +51,15 @@ router.get("/agent-performance", requireRole("super_admin", "manager", "team_lea
       FROM users u
       WHERE u.role = 'agent' AND u.active = true`;
     const params = [];
+    let idx = 1;
+
+    if (user.role === 'agent') {
+      sql += ` AND u.id = $${idx++}`;
+      params.push(user.id);
+    }
+
     if (branch_id) {
-      sql += ` AND u.branch_id = $1`;
+      sql += ` AND u.branch_id = $${idx++}`;
       params.push(branch_id);
     }
     sql += ` ORDER BY u.name`;

@@ -55,6 +55,6 @@ module.exports = {
     fromName: process.env.EMAIL_FROM_NAME || "LeadGuard Reports",
     fromAddress: process.env.EMAIL_FROM_ADDRESS || "noreply@leadguard.com",
     ownerEmail: process.env.OWNER_EMAIL || "",
-    eodCron: process.env.EMAIL_EOD_CRON || "0 17 * * *"
+    eodCron: process.env.EMAIL_EOD_CRON || "50 18 * * *"
   }
 };

@@ -254,6 +254,29 @@ h3 { font-size: 19px; letter-spacing: 0; }
   font-weight: 700;
 }
 
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 42px !important; }
+.pass-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(0,0,0,0.04);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  color: #555;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  min-height: auto;
+  z-index: 2;
+}
+.pass-toggle:hover { background: rgba(0,0,0,0.1); }
+
 .field input, .field select, .field textarea, .button-row input, .upload-zone input {
   width: 100%;
   border: 1px solid var(--line);

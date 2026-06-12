@@ -69,13 +69,14 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-// Stricter limit for auth
+// Stricter limit for auth (per-IP, but generous for call-center teams behind same network)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 200,
   message: { error: "Too many login attempts. Please try again later." }
 });
 app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/forgot-password", authLimiter);
 
 // API routes
 app.use("/api/auth", authRoutes);
@@ -122,7 +123,9 @@ async function start() {
       console.log("[Cron] Running daily sheet email...");
       sendEodReport();
     });
-    console.log(`[Cron] Daily sheet email scheduled: ${config.email.eodCron} (5:00 PM)`);
+    const cronHour = config.email.eodCron.split(' ')[1];
+    const displayTime = cronHour ? `${parseInt(cronHour)}:00` : 'scheduled time';
+    console.log(`[Cron] Daily sheet email scheduled: ${config.email.eodCron} (${displayTime})`);
   }
 
   if (config.https.enabled && fs.existsSync(config.https.keyPath) && fs.existsSync(config.https.certPath)) {

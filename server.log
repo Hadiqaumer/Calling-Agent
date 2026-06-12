@@ -1,0 +1,7 @@
+◇ injected env (32) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+Migrations complete.
+Database already seeded.
+Scheduling backups every 24 hours
+[Cron] Daily sheet email scheduled: 0 19 * * * (19:00)
+LeadGuard Server running at http://127.0.0.1:8765/
+Health check: http://127.0.0.1:8765/health

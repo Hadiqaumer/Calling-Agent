@@ -69,6 +69,25 @@ async function sendEodReport() {
       enquiry: agents.reduce((s, r) => s + parseInt(r.enquiry), 0)
     };
 
+    // Lead Pipeline Summary (overall database health)
+    const { rows: leadStats } = await query(`
+      SELECT 
+        COUNT(*) as total,
+        COUNT(CASE WHEN status = 'new' THEN 1 END) as new_count,
+        COUNT(CASE WHEN status = 'locked' THEN 1 END) as locked_count,
+        COUNT(CASE WHEN status = 'converted' THEN 1 END) as converted_count,
+        COUNT(CASE WHEN status = 'closed' THEN 1 END) as closed_count,
+        COUNT(CASE WHEN status = 'do_not_call' THEN 1 END) as dnc_total,
+        COUNT(CASE WHEN status IN ('retry_scheduled','callback_scheduled','in_progress') THEN 1 END) as pending_count
+      FROM leads
+    `);
+    const ls = leadStats[0];
+
+    // New leads added today
+    const { rows: newLeadsToday } = await query(`
+      SELECT COUNT(*) as count FROM leads WHERE DATE(created_at) = CURRENT_DATE
+    `);
+
     // DNCR today
     const { rows: dncList } = await query(`
       SELECT l.phone, u.name as agent_name, a.note, a.created_at
@@ -102,6 +121,27 @@ async function sendEodReport() {
     for (const [label, value, color] of cards) {
       html += `<div style="background:#f4f6f5;padding:12px;border-radius:6px;text-align:center">`;
       html += `<div style="font-size:20px;font-weight:700;color:${color}">${value}</div>`;
+      html += `<div style="font-size:11px;color:#63716d;margin-top:4px">${label}</div>`;
+      html += `</div>`;
+    }
+    html += `</div>`;
+
+    // Lead Pipeline Summary
+    html += `<h3 style="color:#0f766e">Lead Pipeline Summary</h3>`;
+    html += `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px">`;
+    const pipelineCards = [
+      ["Total Leads", ls.total, "#0f766e"],
+      ["New Today", newLeadsToday[0].count, "#2563eb"],
+      ["Converted", ls.converted_count, "#166534"],
+      ["Pending", ls.pending_count, "#a15c07"],
+      ["Locked", ls.locked_count, "#7c3aed"],
+      ["Closed", ls.closed_count, "#63716d"],
+      ["DNC Total", ls.dnc_total, "#b42318"],
+      ["Available (New)", ls.new_count, "#059669"]
+    ];
+    for (const [label, value, color] of pipelineCards) {
+      html += `<div style="background:#f4f6f5;padding:10px;border-radius:6px;text-align:center">`;
+      html += `<div style="font-size:18px;font-weight:700;color:${color}">${value}</div>`;
       html += `<div style="font-size:11px;color:#63716d;margin-top:4px">${label}</div>`;
       html += `</div>`;
     }

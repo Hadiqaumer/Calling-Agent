@@ -6,10 +6,13 @@ let policy = { maxRevealsPerHour: 80, allowCopyButton: true };
 let callTimerInterval = null;
 let callTimerSeconds = 0;
 let latePopupShown = false;
+let cooldownInterval = null;
+let cooldownSeconds = 0;
 let lastResponseData = null;
 let lastAgentDetailData = null;
 let lastDncrData = null;
 let lastDailySheetData = null;
+let dncPopupShownForLeadId = null;
 
 function toast(message, type = "info") {
   const container = document.querySelector("#toastContainer");
@@ -39,6 +42,19 @@ function escapeHtml(value) {
 
 function escapeJsString(value) {
   return String(value ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+}
+
+const EYE_OPEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_CLOSED = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+function togglePasswordVisibility(inputId, btnId) {
+  const input = document.querySelector(inputId);
+  const btn = document.querySelector(btnId);
+  if (!input || !btn) return;
+  btn.addEventListener("click", () => {
+    if (input.type === "password") { input.type = "text"; btn.innerHTML = EYE_CLOSED; }
+    else { input.type = "password"; btn.innerHTML = EYE_OPEN; }
+  });
 }
 
 // Modal system
@@ -71,8 +87,7 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
         name: document.querySelector("#newName").value,
         email: document.querySelector("#newEmail").value,
         password: document.querySelector("#newPassword").value,
-        role: document.querySelector("#newRole").value,
-        branch_id: document.querySelector("#newBranch")?.value || null
+        role: document.querySelector("#newRole").value
       });
       closeModal();
       loadUsers();
@@ -85,13 +100,15 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
 
   if (action === "saveUser") {
     try {
-      await API.users.update(id, {
+      const payload = {
         name: document.querySelector("#editName").value,
         email: document.querySelector("#editEmail").value,
         role: document.querySelector("#editRole").value,
-        active: document.querySelector("#editActive").checked,
-        branch_id: document.querySelector("#editBranch")?.value || null
-      });
+        active: document.querySelector("#editActive").checked
+      };
+      const newPass = document.querySelector("#editPassword")?.value.trim();
+      if (newPass) payload.password = newPass;
+      await API.users.update(id, payload);
       closeModal();
       loadUsers();
       toast("User updated", "success");
@@ -194,12 +211,10 @@ document.querySelector("#userTable")?.addEventListener("click", async e => {
 
   if (btn.dataset.userEdit) {
     const data = JSON.parse(btn.dataset.userEdit);
-    const branchOptions = branchesCache.length
-      ? branchesCache.map(b => `<option value="${b.id}" ${data.branch_id === b.id ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join("")
-      : '<option value="">No branches</option>';
     openModal("Edit User", `
       <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(data.name)}"></label>
       <label class="field"><span>Email</span><input id="editEmail" value="${escapeHtml(data.email)}"></label>
+      <label class="field"><span>New Password</span><div style="position:relative;"><input id="editPassword" type="password" placeholder="password" style="padding-right:42px;"><button type="button" id="toggleEditPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
       <label class="field"><span>Role</span>
         <select id="editRole">
           <option value="super_admin" ${data.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
@@ -209,11 +224,9 @@ document.querySelector("#userTable")?.addEventListener("click", async e => {
           <option value="auditor" ${data.role === 'auditor' ? 'selected' : ''}>Auditor</option>
         </select>
       </label>
-      <label class="field"><span>Branch</span>
-        <select id="editBranch">${branchOptions}</select>
-      </label>
       <label class="toggle"><input id="editActive" type="checkbox" ${data.active ? 'checked' : ''}><span>Active</span></label>
     `, `<button class="primary" data-action="saveUser" data-id="${data.id}">Save</button>`);
+    togglePasswordVisibility("#editPassword", "#toggleEditPass");
   }
 
   if (btn.dataset.userDelete) {
@@ -334,14 +347,30 @@ function updateNav() {
 }
 
 // Agent Desk
+function showDncrPopup(dw) {
+  if (!dw) return;
+  document.querySelector("#dncrPopupDetail").textContent =
+    `Previously marked on ${formatDate(dw.created_at)} by ${escapeHtml(dw.agent_name || "unknown agent")}` +
+    (dw.note ? ` — Note: ${escapeHtml(dw.note)}` : "");
+  document.querySelector("#dncrPopup").style.display = "grid";
+}
+
 async function loadNextLead() {
   try {
+    stopCooldownTimer();
     const lead = await API.leads.next();
     currentLead = lead;
     currentLead.revealed = true;
+    dncPopupShownForLeadId = null;
     startCallTimer();
     renderAgentDesk();
     toast("Lead locked to you - Number revealed", "success");
+
+    // Show DNCR warning if this number was previously marked DNC
+    if (lead.dncWarning) {
+      showDncrPopup(lead.dncWarning);
+      dncPopupShownForLeadId = lead.id;
+    }
   } catch (e) {
     toast(e.message, "error");
   }
@@ -404,6 +433,39 @@ async function copyNumber() {
   }
 }
 
+function startCooldownTimer() {
+  stopCooldownTimer();
+  cooldownSeconds = 30;
+  const box = document.querySelector("#cooldownBox");
+  const timerEl = document.querySelector("#cooldownTimer");
+  const bar = document.querySelector("#cooldownBar");
+  box.style.display = "block";
+  timerEl.textContent = cooldownSeconds;
+  bar.style.width = "100%";
+  document.querySelector("#nextLeadBtn").disabled = true;
+
+  cooldownInterval = setInterval(() => {
+    cooldownSeconds--;
+    timerEl.textContent = cooldownSeconds;
+    bar.style.width = `${(cooldownSeconds / 30) * 100}%`;
+    if (cooldownSeconds <= 0) {
+      stopCooldownTimer();
+      loadNextLead();
+    }
+  }, 1000);
+}
+
+function stopCooldownTimer() {
+  if (cooldownInterval) {
+    clearInterval(cooldownInterval);
+    cooldownInterval = null;
+  }
+  const box = document.querySelector("#cooldownBox");
+  if (box) box.style.display = "none";
+  const nextBtn = document.querySelector("#nextLeadBtn");
+  if (nextBtn) nextBtn.disabled = false;
+}
+
 async function submitStatus() {
   if (!currentLead) return;
   const status = document.querySelector("#statusSelect").value;
@@ -414,10 +476,13 @@ async function submitStatus() {
     await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt });
     stopCallTimer();
     currentLead = null;
+    dncPopupShownForLeadId = null;
     document.querySelector("#noteInput").value = "";
     document.querySelector("#callbackAt").value = "";
     renderAgentDesk();
     toast("Status submitted", "success");
+    // 30-second pause before next lead
+    startCooldownTimer();
   } catch (e) {
     toast(e.message, "error");
   }
@@ -436,6 +501,13 @@ function renderAgentDesk() {
     document.querySelector("#copyNumberBtn").disabled = !currentLead.revealed || !policy.allowCopyButton;
     document.querySelector("#submitStatusBtn").disabled = false;
     document.querySelector("#nextLeadBtn").disabled = true;
+    stopCooldownTimer();
+
+    // Show DNCR warning for active lead if not already shown this session
+    if (currentLead.dncWarning && dncPopupShownForLeadId !== currentLead.id) {
+      showDncrPopup(currentLead.dncWarning);
+      dncPopupShownForLeadId = currentLead.id;
+    }
   } else {
     document.querySelector("#currentLeadTitle").textContent = "No lead selected";
     document.querySelector("#leadLockStatus").textContent = "Unlocked";
@@ -469,8 +541,16 @@ function renderMetricGrid(selector, items) {
 document.querySelector("#nextLeadBtn").addEventListener("click", loadNextLead);
 document.querySelector("#copyNumberBtn").addEventListener("click", copyNumber);
 document.querySelector("#submitStatusBtn").addEventListener("click", submitStatus);
+document.querySelector("#skipCooldownBtn")?.addEventListener("click", () => {
+  stopCooldownTimer();
+  loadNextLead();
+});
 document.querySelector("#latePopupCloseBtn").addEventListener("click", () => {
   document.querySelector("#latePopup").style.display = "none";
+});
+
+document.querySelector("#dncrPopupCloseBtn").addEventListener("click", () => {
+  document.querySelector("#dncrPopup").style.display = "none";
 });
 
 // Leads view
@@ -478,11 +558,16 @@ async function loadLeads(page = 1) {
   leadsPage = page;
   const search = document.querySelector("#leadSearch").value.trim();
   const status = document.querySelector("#leadStatusFilter").value;
+  const dateFrom = document.querySelector("#leadDateFrom").value;
+  const dateTo = document.querySelector("#leadDateTo").value;
+  const assignedTo = document.querySelector("#leadAgentFilter").value;
+  const params = { search, status, date_from: dateFrom, date_to: dateTo, page, limit: 20 };
+  if (assignedTo) params.assigned_to = assignedTo;
   try {
-    const leads = await API.leads.list({ search, status, page, limit: 20 });
+    const leads = await API.leads.list(params);
     const tbody = document.querySelector("#leadsTable");
     if (leads.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--muted)">No leads found</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">No leads found</td></tr>`;
     } else {
       tbody.innerHTML = leads.map(l => `
         <tr>
@@ -492,7 +577,8 @@ async function loadLeads(page = 1) {
           <td>${escapeHtml(l.campaign_name || l.campaign_id)}</td>
           <td><span class="status-pill ${l.status === 'locked' ? 'locked' : l.status === 'converted' ? 'converted' : 'neutral'}">${escapeHtml(l.status)}</span></td>
           <td>${l.attempts}</td>
-          <td>${escapeHtml(l.assigned_name || "—")}</td>
+          <td>${escapeHtml(l.assigned_name || l.last_agent_name || "—")}</td>
+          <td>${formatDate(l.created_at)}</td>
         </tr>
       `).join("");
     }
@@ -513,6 +599,26 @@ function renderPagination(selector, page, limit, callback) {
 
 document.querySelector("#searchLeadsBtn").addEventListener("click", () => loadLeads(1));
 document.querySelector("#leadSearch").addEventListener("keypress", e => { if (e.key === "Enter") loadLeads(1); });
+
+function getLocalDateStr(d = new Date()) {
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split("T")[0];
+}
+
+document.querySelector("#btnToday").addEventListener("click", () => {
+  const today = getLocalDateStr();
+  document.querySelector("#leadDateFrom").value = today;
+  document.querySelector("#leadDateTo").value = today;
+  loadLeads(1);
+});
+
+document.querySelector("#btnYesterday").addEventListener("click", () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yesterday = getLocalDateStr(d);
+  document.querySelector("#leadDateFrom").value = yesterday;
+  document.querySelector("#leadDateTo").value = yesterday;
+  loadLeads(1);
+});
 
 // Manager view
 async function loadManagerStats() {
@@ -759,8 +865,8 @@ function parseCsv(text) {
   return rows.filter(line => line.some(v => v.trim()));
 }
 
-// Export
-document.querySelector("#exportLeadsBtn").addEventListener("click", async () => {
+// Export leads CSV (super_admin only)
+document.querySelector("#exportLeadsBtn")?.addEventListener("click", async () => {
   try {
     const res = await API.export.leads({});
     const blob = await res.blob();
@@ -885,10 +991,12 @@ document.querySelector("#disable2FABtn").addEventListener("click", async () => {
 // Password Change
 document.querySelector("#changePasswordBtn").addEventListener("click", () => {
   openModal("Change Password", `
-    <label class="field"><span>Current Password</span><input type="password" id="currPass" placeholder="Current password"></label>
-    <label class="field"><span>New Password</span><input type="password" id="newPass" placeholder="Min 8 chars, uppercase, number, special"></label>
+    <label class="field" style="position:relative;"><span>Current Password</span><input type="password" id="currPass" placeholder="Current password" style="padding-right:42px;"><button type="button" id="toggleCurrPass" style="position:absolute;right:6px;top:30px;background:none;border:none;cursor:pointer;color:#555;display:flex;align-items:center;justify-content:center;width:32px;height:32px;">${EYE_OPEN}</button></label>
+    <label class="field" style="position:relative;"><span>New Password</span><input type="password" id="newPass" placeholder="Min 8 chars, uppercase, number, special" style="padding-right:42px;"><button type="button" id="toggleNewPassChange" style="position:absolute;right:6px;top:30px;background:none;border:none;cursor:pointer;color:#555;display:flex;align-items:center;justify-content:center;width:32px;height:32px;">${EYE_OPEN}</button></label>
     <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
   `, `<button class="primary" data-action="changePassword">Change</button>`);
+  togglePasswordVisibility("#currPass", "#toggleCurrPass");
+  togglePasswordVisibility("#newPass", "#toggleNewPassChange");
 });
 
 // Admin view - Users
@@ -1031,13 +1139,10 @@ document.querySelector("#addBranchBtn")?.addEventListener("click", () => {
 });
 
 document.querySelector("#addUserBtn").addEventListener("click", () => {
-  const branchOptions = branchesCache.length
-    ? branchesCache.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")
-    : '<option value="">No branches</option>';
   openModal("Add User", `
     <label class="field"><span>Name</span><input id="newName" placeholder="Enter your name"></label>
-    <label class="field"><span>Email</span><input id="newEmail" placeholder="Enter your email"></label>
-    <label class="field"><span>Password</span><input id="newPassword" type="password" placeholder="Enter your password"></label>
+    <label class="field"><span>Email</span><input id="newEmail" placeholder="Enter your email" autocomplete="off"></label>
+    <label class="field"><span>Password</span><div style="position:relative;"><input id="newPassword" type="password" placeholder="Enter your password" style="padding-right:42px;" autocomplete="new-password"><button type="button" id="toggleNewPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
     <label class="field"><span>Role</span>
       <select id="newRole">
       <option value="select">Select Role</option>
@@ -1048,11 +1153,9 @@ document.querySelector("#addUserBtn").addEventListener("click", () => {
         <option value="super_admin">Super Admin</option>
       </select>
     </label>
-    <label class="field"><span>Branch</span>
-      <select id="newBranch">${branchOptions}</select>
-    </label>
     <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
   `, `<button class="primary" data-action="createUser">Create</button>`);
+  togglePasswordVisibility("#newPassword", "#toggleNewPass");
 });
 
 document.querySelector("#addCampaignBtn").addEventListener("click", () => {
@@ -1075,10 +1178,10 @@ document.querySelector("#reportBranchSelect").addEventListener("change", () => {
 document.querySelector("#loadDailySheetBtn").addEventListener("click", loadDailySheet);
 document.querySelector("#loadDncrBtn").addEventListener("click", loadDncrReport);
 
-// Download buttons
-document.querySelector("#downloadMyReportBtn").addEventListener("click", downloadMyReport);
-document.querySelector("#downloadDailySheetBtn").addEventListener("click", downloadDailySheet);
-document.querySelector("#downloadDncrBtn").addEventListener("click", downloadDncrReport);
+// Download buttons (super_admin only)
+document.querySelector("#downloadMyReportBtn")?.addEventListener("click", downloadMyReport);
+document.querySelector("#downloadDailySheetBtn")?.addEventListener("click", downloadDailySheet);
+document.querySelector("#downloadDncrBtn")?.addEventListener("click", downloadDncrReport);
 
 function downloadCsv(filename, rows) {
   if (!rows || rows.length === 0) { toast("No data to download", "warning"); return; }
@@ -1153,10 +1256,48 @@ function downloadDncrReport() {
 }
 
 // Render view
+async function populateLeadsAgentFilter() {
+  const select = document.querySelector("#leadAgentFilter");
+  if (!select) return;
+
+  // Agents cannot filter by other agents
+  if (currentUser?.role === 'agent') {
+    select.style.display = 'none';
+    return;
+  }
+  select.style.display = '';
+
+  try {
+    const users = await API.users.list();
+    const agents = users.filter(u => u.role === 'agent' && u.active);
+    const currentVal = select.value;
+    select.innerHTML = '<option value="">All Agents</option>' + agents.map(a =>
+      `<option value="${a.id}">${escapeHtml(a.name)}</option>`
+    ).join("");
+    select.value = currentVal;
+  } catch (e) {
+    console.error("Load agents for leads filter error:", e);
+  }
+}
+
 function renderView() {
+  const isSuperAdmin = currentUser?.role === "super_admin";
   if (activeView === "agentView") renderAgentDesk();
-  if (activeView === "leadsView") loadLeads(1);
-  if (activeView === "managerView") loadManagerStats();
+  if (activeView === "leadsView") {
+    populateLeadsAgentFilter();
+    // Update title based on role
+    const titleEl = document.querySelector("#leadsView .panel-header h3");
+    if (titleEl) titleEl.textContent = currentUser?.role === 'agent' ? 'My Leads' : 'All Leads';
+    // Default: show Today
+    const today = getLocalDateStr();
+    document.querySelector("#leadDateFrom").value = today;
+    document.querySelector("#leadDateTo").value = today;
+    loadLeads(1);
+  }
+  if (activeView === "managerView") {
+    loadManagerStats();
+    document.querySelector("#exportLeadsBtn").style.display = isSuperAdmin ? "" : "none";
+  }
   if (activeView === "reportsView") {
     const today = new Date().toISOString().split("T")[0];
     const isManager = ["super_admin", "manager", "team_leader", "auditor"].includes(currentUser?.role);
@@ -1164,6 +1305,11 @@ function renderView() {
     // Show/hide manager-only panels
     document.querySelector("#dailySheetPanel").style.display = isManager ? "" : "none";
     document.querySelector("#dncrPanel").style.display = isManager ? "" : "none";
+
+    // Show/hide download CSV buttons (super_admin only)
+    document.querySelector("#downloadMyReportBtn").style.display = isSuperAdmin ? "" : "none";
+    document.querySelector("#downloadDailySheetBtn").style.display = isSuperAdmin ? "" : "none";
+    document.querySelector("#downloadDncrBtn").style.display = isSuperAdmin ? "" : "none";
 
     document.querySelector("#myReportDate").value = today;
     document.querySelector("#dailySheetDate").value = today;
@@ -1182,6 +1328,10 @@ function renderView() {
 
 // Socket.io
 function initSocket() {
+  if (typeof io === "undefined") {
+    console.warn("Socket.io not loaded");
+    return;
+  }
   socket = io();
   socket.on("connect", () => {
     document.querySelector("#connectionStatus").className = "status-dot online";
@@ -1205,14 +1355,19 @@ document.addEventListener("copy", (event) => {
 
 // Init
 (async function() {
-  const ok = await initAuth();
-  if (!ok) return;
-  updateNav();
-  initSocket();
-  renderView();
+  try {
+    const ok = await initAuth();
+    if (!ok) return;
+    updateNav();
+    try { initSocket(); } catch (e) { console.warn("Socket init failed:", e); }
+    renderView();
 
-  // Auto-load next lead for agents so number shows immediately without button press
-  if (activeView === "agentView" && !currentLead && ["super_admin", "manager", "team_leader", "agent"].includes(currentUser?.role)) {
-    loadNextLead();
+    // Auto-load next lead for agents so number shows immediately without button press
+    if (activeView === "agentView" && !currentLead && ["super_admin", "manager", "team_leader", "agent"].includes(currentUser?.role)) {
+      loadNextLead();
+    }
+  } catch (e) {
+    console.error("App init failed:", e);
+    document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;
   }
 })();

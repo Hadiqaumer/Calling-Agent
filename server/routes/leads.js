@@ -29,8 +29,10 @@ async function addAlert(severity, userId, message) {
 router.use(authenticate);
 
 router.get("/", async (req, res) => {
-  const { search, status, campaign_id, assigned_to, branch_id, page = 1, limit = 50 } = req.query;
-  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name, b.name as branch_name
+  const { search, status, campaign_id, assigned_to, branch_id, date_from, date_to, page = 1, limit = 50 } = req.query;
+  const user = req.user;
+  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name, b.name as branch_name,
+             (SELECT u2.name FROM attempts a2 LEFT JOIN users u2 ON a2.user_id = u2.id WHERE a2.lead_id = l.id ORDER BY a2.created_at DESC LIMIT 1) as last_agent_name
              FROM leads l
              LEFT JOIN campaigns c ON l.campaign_id = c.id
              LEFT JOIN users u ON l.assigned_to = u.id
@@ -38,6 +40,15 @@ router.get("/", async (req, res) => {
              WHERE 1=1`;
   const params = [];
   let idx = 1;
+
+  // Role-based row filtering
+  if (user.role === 'agent') {
+    sql += ` AND (l.assigned_to = $${idx++} OR l.locked_by = $${idx++})`;
+    params.push(user.id, user.id);
+  } else if (['manager', 'team_leader', 'auditor'].includes(user.role) && user.branch_id) {
+    sql += ` AND l.branch_id = $${idx++}`;
+    params.push(user.branch_id);
+  }
 
   if (search) {
     sql += ` AND (l.phone ILIKE $${idx} OR l.name ILIKE $${idx} OR l.city ILIKE $${idx})`;
@@ -48,6 +59,8 @@ router.get("/", async (req, res) => {
   if (campaign_id) { sql += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
   if (assigned_to) { sql += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
   if (branch_id) { sql += ` AND l.branch_id = $${idx++}`; params.push(branch_id); }
+  if (date_from) { sql += ` AND l.created_at >= $${idx++}`; params.push(`${date_from}T00:00:00`); }
+  if (date_to) { sql += ` AND l.created_at <= $${idx++}`; params.push(`${date_to}T23:59:59`); }
 
   sql += ` ORDER BY l.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
   params.push(parseInt(limit), (parseInt(page) - 1) * parseInt(limit));
@@ -74,6 +87,17 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
         await query("UPDATE leads SET revealed = true WHERE id = $1", [activeLead.id]);
         activeLead.revealed = true;
       }
+      // Check DNC history for active lead too
+      const { rows: dncCheckActive } = await query(
+        `SELECT a.id, a.created_at, a.note, u.name as agent_name
+         FROM attempts a
+         JOIN leads l2 ON a.lead_id = l2.id
+         LEFT JOIN users u ON a.user_id = u.id
+         WHERE l2.phone = $1 AND a.status = 'do_not_call'
+         ORDER BY a.created_at DESC LIMIT 1`,
+        [activeLead.phone]
+      );
+      activeLead.dncWarning = dncCheckActive.length > 0 ? dncCheckActive[0] : null;
       return res.json(activeLead);
     }
 
@@ -90,6 +114,18 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
 
     if (leads.length === 0) return res.status(404).json({ error: "No eligible leads" });
     const lead = leads[0];
+
+    // Check if this phone was previously marked do_not_call by any agent
+    const { rows: dncCheck } = await query(
+      `SELECT a.id, a.created_at, a.note, u.name as agent_name
+       FROM attempts a
+       JOIN leads l2 ON a.lead_id = l2.id
+       LEFT JOIN users u ON a.user_id = u.id
+       WHERE l2.phone = $1 AND a.status = 'do_not_call'
+       ORDER BY a.created_at DESC LIMIT 1`,
+      [lead.phone]
+    );
+    const dncWarning = dncCheck.length > 0 ? dncCheck[0] : null;
 
     const lockUntil = new Date(Date.now() + 15 * 60 * 1000);
     await query(
@@ -114,7 +150,7 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
 
     emit(req.app.get("io"), "lead_locked", { leadId: lead.id, userId: user.id });
     emit(req.app.get("io"), "number_revealed", { leadId: lead.id, userId: user.id });
-    res.json({ ...lead, status: "locked", locked_by: user.id, locked_until: lockUntil, assigned_to: user.id, revealed: true, call_start_at: new Date() });
+    res.json({ ...lead, status: "locked", locked_by: user.id, locked_until: lockUntil, assigned_to: user.id, revealed: true, call_start_at: new Date(), dncWarning });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -198,12 +234,19 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
 
     const { rows: existingRows } = await query("SELECT phone FROM leads");
     const existing = new Set(existingRows.map(r => normalizePhone(r.phone)));
+
+    // Also block re-importing numbers that were ever marked do_not_call
+    const { rows: dncRows } = await query(
+      `SELECT DISTINCT l.phone FROM attempts a JOIN leads l ON a.lead_id = l.id WHERE a.status = 'do_not_call'`
+    );
+    const dncPhones = new Set(dncRows.map(r => normalizePhone(r.phone)));
+
     let imported = 0, skipped = 0;
 
     for (let i = 1; i < csvRows.length; i++) {
       const row = csvRows[i];
       const phone = normalizePhone(row[phoneIdx]);
-      if (!phone || phone.length < 7 || existing.has(phone)) { skipped++; continue; }
+      if (!phone || phone.length < 7 || existing.has(phone) || dncPhones.has(phone)) { skipped++; continue; }
       existing.add(phone);
 
       await query(
