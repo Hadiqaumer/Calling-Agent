@@ -53,8 +53,9 @@ module.exports = {
     smtpUser: process.env.SMTP_USER || "",
     smtpPass: process.env.SMTP_PASS || "",
     fromName: process.env.EMAIL_FROM_NAME || "LeadGuard Reports",
-    fromAddress: process.env.EMAIL_FROM_ADDRESS || "noreply@leadguard.com",
-    ownerEmail: process.env.OWNER_EMAIL || "",
-    eodCron: process.env.EMAIL_EOD_CRON || "50 18 * * *"
+    fromAddress: process.env.EMAIL_FROM_ADDRESS || process.env.SMTP_USER || "noreply@leadguard.com",
+    ownerEmail: process.env.OWNER_EMAIL || "lalainfatima523@gmail.com",
+    eodCron: process.env.EMAIL_EOD_CRON || "0 19 * * *",
+    timezone: process.env.EMAIL_TIMEZONE || process.env.TZ || "Asia/Karachi"
   }
 };

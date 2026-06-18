@@ -7,7 +7,7 @@ router.use(authenticate);
 
 router.get("/stats", async (req, res) => {
   try {
-    const { branch_id } = req.query;
+    const branch_id = req.user.branch_id || req.query.branch_id;
     let leadWhere = "";
     let userWhere = "";
     const params = [];
@@ -40,8 +40,8 @@ router.get("/stats", async (req, res) => {
 
 router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent"), async (req, res) => {
   try {
-    const { branch_id } = req.query;
     const user = req.user;
+    const branch_id = user.branch_id || req.query.branch_id;
     let sql = `
       SELECT u.id, u.name,
         (SELECT COUNT(*) FROM audit_logs WHERE user_id = u.id AND action = 'number_revealed') as viewed,

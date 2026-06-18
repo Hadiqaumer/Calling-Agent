@@ -185,6 +185,16 @@ const migrations = [
     name: "add_branch_id_to_campaigns",
     sql: `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS branch_id UUID REFERENCES branches(id) ON DELETE SET NULL;
       CREATE INDEX IF NOT EXISTS idx_campaigns_branch ON campaigns(branch_id)`
+  },
+  {
+    id: 17,
+    name: "normalize_phone_plus_signs",
+    sql: `UPDATE leads
+      SET phone = CASE
+        WHEN phone LIKE '+%' THEN '+' || regexp_replace(substring(phone from 2), '[^0-9]', '', 'g')
+        ELSE regexp_replace(phone, '[^0-9]', '', 'g')
+      END
+      WHERE phone ~ '[^0-9+]' OR position('+' in substring(phone from 2)) > 0`
   }
 ];
 

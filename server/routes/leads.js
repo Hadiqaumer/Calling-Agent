@@ -9,7 +9,10 @@ function emit(io, event, data) {
 }
 
 function normalizePhone(value) {
-  return String(value || "").replace(/[^\d+]/g, "").trim();
+  const raw = String(value || "").trim();
+  const hasLeadingPlus = raw.startsWith("+");
+  const digits = raw.replace(/\D/g, "");
+  return hasLeadingPlus ? `+${digits}` : digits;
 }
 
 async function logAudit(userId, action, leadId, detail, ip, userAgent) {
@@ -101,15 +104,18 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
       return res.json(activeLead);
     }
 
-    // Find eligible lead
+    // Find eligible lead. Branch users only receive leads from their own branch.
+    const branchFilter = user.branch_id ? "AND l.branch_id = $2" : "";
+    const leadParams = user.branch_id ? [user.id, user.branch_id] : [user.id];
     const { rows: leads } = await query(
       `SELECT l.*, b.name as branch_name FROM leads l LEFT JOIN branches b ON l.branch_id = b.id
        WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress')
        AND visible_at <= NOW()
        AND (locked_by IS NULL OR locked_by = $1 OR locked_until <= NOW())
        AND (assigned_to IS NULL OR assigned_to = $1)
+       ${branchFilter}
        ORDER BY visible_at ASC LIMIT 1`,
-      [user.id]
+      leadParams
     );
 
     if (leads.length === 0) return res.status(404).json({ error: "No eligible leads" });
@@ -211,12 +217,12 @@ router.put("/:id", requireRole("super_admin", "manager", "team_leader"), async (
 });
 
 router.post("/import", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
-  const { rows: csvRows, campaignName } = req.body;
+  const { rows: csvRows, campaignName, branch_id } = req.body;
   if (!csvRows || !Array.isArray(csvRows) || csvRows.length < 2) {
     return res.status(400).json({ error: "CSV needs header and data" });
   }
 
-  const headers = csvRows[0].map(h => h.trim().toLowerCase());
+  const headers = csvRows[0].map(h => h.replace(/^\uFEFF/, "").trim().toLowerCase());
   const phoneIdx = headers.indexOf("phone");
   if (phoneIdx < 0) return res.status(400).json({ error: "Missing phone column" });
 
@@ -226,9 +232,10 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
   const notesIdx = headers.indexOf("notes");
 
   try {
+    const targetBranchId = req.user.branch_id || branch_id || null;
     const campaignRes = await query(
-      "INSERT INTO campaigns (name, status) VALUES ($1, 'active') RETURNING id",
-      [campaignName || `Campaign ${Date.now()}`]
+      "INSERT INTO campaigns (name, status, branch_id) VALUES ($1, 'active', $2) RETURNING id",
+      [campaignName || `Campaign ${Date.now()}`, targetBranchId]
     );
     const campaignId = campaignRes.rows[0].id;
 
@@ -241,32 +248,56 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
     );
     const dncPhones = new Set(dncRows.map(r => normalizePhone(r.phone)));
 
-    let imported = 0, skipped = 0;
+    let imported = 0, skipped = 0, duplicate = 0, invalid = 0, dncSkipped = 0;
 
     for (let i = 1; i < csvRows.length; i++) {
       const row = csvRows[i];
       const phone = normalizePhone(row[phoneIdx]);
-      if (!phone || phone.length < 7 || existing.has(phone) || dncPhones.has(phone)) { skipped++; continue; }
+      if (!phone || phone.length < 7) {
+        invalid++;
+        skipped++;
+        continue;
+      }
+      if (dncPhones.has(phone)) {
+        dncSkipped++;
+        skipped++;
+        continue;
+      }
+      if (existing.has(phone)) {
+        duplicate++;
+        skipped++;
+        continue;
+      }
       existing.add(phone);
 
       await query(
-        `INSERT INTO leads (phone, name, city, source, campaign_id, last_note, status)
-         VALUES ($1, $2, $3, $4, $5, $6, 'new')`,
+        `INSERT INTO leads (phone, name, city, source, campaign_id, branch_id, last_note, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'new')`,
         [
           phone,
           nameIdx >= 0 ? row[nameIdx] : "",
           cityIdx >= 0 ? row[cityIdx] : "",
           sourceIdx >= 0 ? row[sourceIdx] : "csv",
           campaignId,
+          targetBranchId,
           notesIdx >= 0 ? row[notesIdx] : ""
         ]
       );
       imported++;
     }
 
-    await logAudit(req.user.id, "csv_import", null, `${imported} imported, ${skipped} skipped`, getClientIp(req), req.headers["user-agent"]);
-    emit(req.app.get("io"), "leads_imported", { imported, skipped, campaignId });
-    res.json({ imported, skipped, message: `${imported} leads imported. ${skipped} duplicates or invalid skipped.`, campaignId });
+    const detail = `${duplicate} duplicate, ${invalid} invalid, ${dncSkipped} DNC skipped`;
+    await logAudit(req.user.id, "csv_import", null, `${imported} imported, ${skipped} skipped (${detail})`, getClientIp(req), req.headers["user-agent"]);
+    emit(req.app.get("io"), "leads_imported", { imported, skipped, duplicate, invalid, dncSkipped, campaignId });
+    res.json({
+      imported,
+      skipped,
+      duplicate,
+      invalid,
+      dncSkipped,
+      message: `${imported} leads imported. ${skipped} skipped (${detail}).`,
+      campaignId
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

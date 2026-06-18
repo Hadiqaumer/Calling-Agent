@@ -193,6 +193,9 @@
               </div>
               <div class="button-row">
                 <input id="campaignName" type="text" placeholder="Campaign name">
+                <select id="importBranchSelect" style="display:none;">
+                  <option value="">All Branches</option>
+                </select>
                 <button id="uploadBtn" class="primary">Import CSV</button>
               </div>
               <div id="uploadResult" class="result-text"></div>
@@ -437,7 +440,7 @@
               <div class="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Name</th><th>Status</th><th>Created</th><th>Actions</th></tr>
+                    <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
                   </thead>
                   <tbody id="campaignTable"></tbody>
                 </table>

@@ -63,7 +63,7 @@ const API = {
     },
     next: () => api("/leads/next", { method: "POST" }),
     reveal: (id) => api(`/leads/${id}/reveal`, { method: "POST" }),
-    importCsv: (rows, campaignName) => api("/leads/import", { method: "POST", body: JSON.stringify({ rows, campaignName }) }),
+    importCsv: (rows, campaignName, branchId) => api("/leads/import", { method: "POST", body: JSON.stringify({ rows, campaignName, branch_id: branchId || null }) }),
     delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
   },
   attempts: {
@@ -97,8 +97,14 @@ const API = {
     delete: (id) => api(`/ip-whitelist/${id}`, { method: "DELETE" })
   },
   dashboard: {
-    stats: () => api("/dashboard/stats"),
-    agentPerformance: () => api("/dashboard/agent-performance"),
+    stats: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/dashboard/stats${qs ? `?${qs}` : ""}`);
+    },
+    agentPerformance: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/dashboard/agent-performance${qs ? `?${qs}` : ""}`);
+    },
     dailyActivity: () => api("/dashboard/daily-activity")
   },
   reports: {

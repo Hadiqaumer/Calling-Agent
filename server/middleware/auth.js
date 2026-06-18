@@ -55,12 +55,17 @@ function authenticate(req, res, next) {
 }
 
 async function checkIpWhitelist(req, res, next) {
-  const ip = getClientIp(req);
-  const allowed = await isIpAllowed(ip);
-  if (!allowed) {
-    return res.status(403).json({ error: "Access denied from this IP address" });
+  try {
+    const ip = getClientIp(req);
+    const allowed = await isIpAllowed(ip);
+    if (!allowed) {
+      return res.status(403).json({ error: "Access denied from this IP address" });
+    }
+    next();
+  } catch (err) {
+    console.error("IP whitelist check failed:", err);
+    res.status(500).json({ error: "IP whitelist check failed" });
   }
-  next();
 }
 
 function requireRole(...roles) {

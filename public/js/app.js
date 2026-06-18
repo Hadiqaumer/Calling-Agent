@@ -13,6 +13,7 @@ let lastAgentDetailData = null;
 let lastDncrData = null;
 let lastDailySheetData = null;
 let dncPopupShownForLeadId = null;
+let branchesCache = [];
 
 function toast(message, type = "info") {
   const container = document.querySelector("#toastContainer");
@@ -24,11 +25,18 @@ function toast(message, type = "info") {
 }
 
 function maskPhone(phone) {
-  const clean = String(phone || "").replace(/[^\d+]/g, "").trim();
+  const clean = normalizePhoneDisplay(phone);
   if (clean.length <= 5) return "***";
   const tail = clean.slice(-4);
   const prefix = clean.startsWith("+") ? "+" : "";
   return `${prefix}*** *** ${tail}`;
+}
+
+function normalizePhoneDisplay(phone) {
+  const raw = String(phone || "").trim();
+  const hasLeadingPlus = raw.startsWith("+");
+  const digits = raw.replace(/\D/g, "");
+  return hasLeadingPlus ? `+${digits}` : digits;
 }
 
 function formatDate(value) {
@@ -42,6 +50,23 @@ function escapeHtml(value) {
 
 function escapeJsString(value) {
   return String(value ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+}
+
+function renderBranchOptions(selectedId = "", emptyLabel = "No Branch") {
+  return `<option value="">${escapeHtml(emptyLabel)}</option>` + branchesCache
+    .filter(b => b.active || b.id === selectedId)
+    .map(b => `<option value="${b.id}" ${b.id === selectedId ? "selected" : ""}>${escapeHtml(b.name)}</option>`)
+    .join("");
+}
+
+async function ensureBranchesLoaded() {
+  if (branchesCache.length) return;
+  try {
+    branchesCache = await API.branches.list();
+    populateBranchSelectors();
+  } catch (e) {
+    console.error("Load branches cache error:", e);
+  }
 }
 
 const EYE_OPEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -87,7 +112,8 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
         name: document.querySelector("#newName").value,
         email: document.querySelector("#newEmail").value,
         password: document.querySelector("#newPassword").value,
-        role: document.querySelector("#newRole").value
+        role: document.querySelector("#newRole").value,
+        branch_id: document.querySelector("#newUserBranch")?.value || null
       });
       closeModal();
       loadUsers();
@@ -104,7 +130,8 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
         name: document.querySelector("#editName").value,
         email: document.querySelector("#editEmail").value,
         role: document.querySelector("#editRole").value,
-        active: document.querySelector("#editActive").checked
+        active: document.querySelector("#editActive").checked,
+        branch_id: document.querySelector("#editUserBranch")?.value || null
       };
       const newPass = document.querySelector("#editPassword")?.value.trim();
       if (newPass) payload.password = newPass;
@@ -120,7 +147,10 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
 
   if (action === "createCampaign") {
     try {
-      await API.campaigns.create({ name: document.querySelector("#newCName").value });
+      await API.campaigns.create({
+        name: document.querySelector("#newCName").value,
+        branch_id: document.querySelector("#newCampaignBranch")?.value || null
+      });
       closeModal();
       loadCampaigns();
       toast("Campaign created", "success");
@@ -134,7 +164,8 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
     try {
       await API.campaigns.update(id, {
         name: document.querySelector("#editCName").value,
-        status: document.querySelector("#editCStatus").value
+        status: document.querySelector("#editCStatus").value,
+        branch_id: document.querySelector("#editCampaignBranch")?.value || null
       });
       closeModal();
       loadCampaigns();
@@ -210,6 +241,7 @@ document.querySelector("#userTable")?.addEventListener("click", async e => {
   if (!btn) return;
 
   if (btn.dataset.userEdit) {
+    await ensureBranchesLoaded();
     const data = JSON.parse(btn.dataset.userEdit);
     openModal("Edit User", `
       <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(data.name)}"></label>
@@ -223,6 +255,9 @@ document.querySelector("#userTable")?.addEventListener("click", async e => {
           <option value="agent" ${data.role === 'agent' ? 'selected' : ''}>Agent</option>
           <option value="auditor" ${data.role === 'auditor' ? 'selected' : ''}>Auditor</option>
         </select>
+      </label>
+      <label class="field"><span>Branch</span>
+        <select id="editUserBranch">${renderBranchOptions(data.branch_id || "", "No Branch")}</select>
       </label>
       <label class="toggle"><input id="editActive" type="checkbox" ${data.active ? 'checked' : ''}><span>Active</span></label>
     `, `<button class="primary" data-action="saveUser" data-id="${data.id}">Save</button>`);
@@ -247,6 +282,7 @@ document.querySelector("#campaignTable")?.addEventListener("click", async e => {
   if (!btn) return;
 
   if (btn.dataset.campaignEdit) {
+    await ensureBranchesLoaded();
     const data = JSON.parse(btn.dataset.campaignEdit);
     openModal("Edit Campaign", `
       <label class="field"><span>Name</span><input id="editCName" value="${escapeHtml(data.name)}"></label>
@@ -256,6 +292,9 @@ document.querySelector("#campaignTable")?.addEventListener("click", async e => {
           <option value="paused" ${data.status === 'paused' ? 'selected' : ''}>Paused</option>
           <option value="archived" ${data.status === 'archived' ? 'selected' : ''}>Archived</option>
         </select>
+      </label>
+      <label class="field"><span>Branch</span>
+        <select id="editCampaignBranch">${renderBranchOptions(data.branch_id || "", "Global / No Branch")}</select>
       </label>
     `, `<button class="primary" data-action="saveCampaign" data-id="${data.id}">Save</button>`);
   }
@@ -426,7 +465,7 @@ function checkLateResponse() {
 async function copyNumber() {
   if (!currentLead || !currentLead.revealed || !policy.allowCopyButton) return;
   try {
-    await navigator.clipboard.writeText(currentLead.phone);
+    await navigator.clipboard.writeText(normalizePhoneDisplay(currentLead.phone));
     toast("Number copied", "success");
   } catch {
     toast("Copy failed", "error");
@@ -496,7 +535,7 @@ function renderAgentDesk() {
     document.querySelector("#currentLeadTitle").textContent = currentLead.name || "Client";
     document.querySelector("#leadLockStatus").textContent = "Locked to you";
     document.querySelector("#leadLockStatus").className = "status-pill locked";
-    document.querySelector("#numberDisplay").textContent = currentLead.revealed ? currentLead.phone : maskPhone(currentLead.phone);
+    document.querySelector("#numberDisplay").textContent = currentLead.revealed ? normalizePhoneDisplay(currentLead.phone) : maskPhone(currentLead.phone);
     document.querySelector("#leadMeta").textContent = `${currentLead.campaign_name || currentLead.campaign_id || ""} ${currentLead.city ? "| " + currentLead.city : ""} | Attempts: ${currentLead.attempts}`;
     document.querySelector("#copyNumberBtn").disabled = !currentLead.revealed || !policy.allowCopyButton;
     document.querySelector("#submitStatusBtn").disabled = false;
@@ -571,7 +610,7 @@ async function loadLeads(page = 1) {
     } else {
       tbody.innerHTML = leads.map(l => `
         <tr>
-          <td>${escapeHtml(l.phone)}</td>
+          <td>${escapeHtml(normalizePhoneDisplay(l.phone))}</td>
           <td>${escapeHtml(l.name)}</td>
           <td>${escapeHtml(l.city)}</td>
           <td>${escapeHtml(l.campaign_name || l.campaign_id)}</td>
@@ -818,7 +857,7 @@ async function loadDncrReport() {
     document.querySelector("#dncrTable").innerHTML = rows.length
       ? rows.map(r => `
         <tr>
-          <td>${escapeHtml(r.phone)}</td>
+          <td>${escapeHtml(normalizePhoneDisplay(r.phone))}</td>
           <td>${escapeHtml(r.agent_name)}</td>
           <td>${formatDate(r.created_at)}</td>
           <td>${escapeHtml(r.campaign_name || "—")}</td>
@@ -838,8 +877,9 @@ document.querySelector("#uploadBtn").addEventListener("click", async () => {
   const text = await file.text();
   const rows = parseCsv(text);
   const campaignName = document.querySelector("#campaignName").value.trim();
+  const branchId = document.querySelector("#importBranchSelect")?.value || null;
   try {
-    const result = await API.leads.importCsv(rows, campaignName);
+    const result = await API.leads.importCsv(rows, campaignName, branchId);
     document.querySelector("#uploadResult").textContent = result.message;
     toast(result.message, "success");
     loadManagerStats();
@@ -1032,9 +1072,10 @@ async function loadCampaigns() {
       <tr>
         <td>${escapeHtml(c.name)}</td>
         <td><span class="status-pill ${c.status === 'active' ? 'converted' : 'neutral'}">${escapeHtml(c.status)}</span></td>
+        <td>${escapeHtml(c.branch_name || "Global")}</td>
         <td>${formatDate(c.created_at)}</td>
         <td>
-          <button data-campaign-edit='${escapeHtml(JSON.stringify({ id: c.id, name: c.name, status: c.status }))}'>Edit</button>
+          <button data-campaign-edit='${escapeHtml(JSON.stringify({ id: c.id, name: c.name, status: c.status, branch_id: c.branch_id }))}'>Edit</button>
           <button class="danger" data-campaign-delete="${c.id}">Delete</button>
         </td>
       </tr>
@@ -1068,9 +1109,6 @@ async function loadIPWhitelist() {
   }
 }
 
-// Admin view - Branches
-let branchesCache = [];
-
 async function loadBranches() {
   try {
     const branches = await API.branches.list();
@@ -1102,6 +1140,15 @@ function populateBranchSelectors() {
       `<option value="${b.id}">${escapeHtml(b.name)}</option>`
     ).join("");
     reportBranch.style.display = "";
+  }
+
+  const importBranch = document.querySelector("#importBranchSelect");
+  if (importBranch && branchesCache.length) {
+    importBranch.innerHTML = '<option value="">No Branch / Global</option>' + branchesCache
+      .filter(b => b.active)
+      .map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`)
+      .join("");
+    importBranch.style.display = currentUser?.role === "super_admin" ? "" : "none";
   }
 }
 
@@ -1138,7 +1185,8 @@ document.querySelector("#addBranchBtn")?.addEventListener("click", () => {
   `, `<button class="primary" data-action="createBranch">Create</button>`);
 });
 
-document.querySelector("#addUserBtn").addEventListener("click", () => {
+document.querySelector("#addUserBtn").addEventListener("click", async () => {
+  await ensureBranchesLoaded();
   openModal("Add User", `
     <label class="field"><span>Name</span><input id="newName" placeholder="Enter your name"></label>
     <label class="field"><span>Email</span><input id="newEmail" placeholder="Enter your email" autocomplete="off"></label>
@@ -1153,14 +1201,21 @@ document.querySelector("#addUserBtn").addEventListener("click", () => {
         <option value="super_admin">Super Admin</option>
       </select>
     </label>
+    <label class="field"><span>Branch</span>
+      <select id="newUserBranch">${renderBranchOptions("", "No Branch")}</select>
+    </label>
     <p style="font-size:12px;color:var(--muted)">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
   `, `<button class="primary" data-action="createUser">Create</button>`);
   togglePasswordVisibility("#newPassword", "#toggleNewPass");
 });
 
-document.querySelector("#addCampaignBtn").addEventListener("click", () => {
+document.querySelector("#addCampaignBtn").addEventListener("click", async () => {
+  await ensureBranchesLoaded();
   openModal("Add Campaign", `
     <label class="field"><span>Name</span><input id="newCName" placeholder="Campaign name"></label>
+    <label class="field"><span>Branch</span>
+      <select id="newCampaignBranch">${renderBranchOptions("", "Global / No Branch")}</select>
+    </label>
   `, `<button class="primary" data-action="createCampaign">Create</button>`);
 });
 
@@ -1246,7 +1301,7 @@ function downloadDncrReport() {
   if (!lastDncrData) { toast("Load report first", "warning"); return; }
   const date = document.querySelector("#dncrDate").value;
   const rows = lastDncrData.map(r => ({
-    "Phone Number": r.phone,
+    "Phone Number": normalizePhoneDisplay(r.phone),
     "Agent Name": r.agent_name,
     "Date": new Date(r.created_at).toLocaleString(),
     "Campaign": r.campaign_name || "",
@@ -1295,10 +1350,12 @@ function renderView() {
     loadLeads(1);
   }
   if (activeView === "managerView") {
+    ensureBranchesLoaded();
     loadManagerStats();
     document.querySelector("#exportLeadsBtn").style.display = isSuperAdmin ? "" : "none";
   }
   if (activeView === "reportsView") {
+    ensureBranchesLoaded();
     const today = new Date().toISOString().split("T")[0];
     const isManager = ["super_admin", "manager", "team_leader", "auditor"].includes(currentUser?.role);
 
@@ -1323,7 +1380,7 @@ function renderView() {
     }
   }
   if (activeView === "securityView") loadSecurity();
-  if (activeView === "adminView") { loadUsers(); loadCampaigns(); loadIPWhitelist(); loadBranches(); }
+  if (activeView === "adminView") { loadBranches(); loadUsers(); loadCampaigns(); loadIPWhitelist(); }
 }
 
 // Socket.io
@@ -1347,7 +1404,7 @@ function initSocket() {
 document.addEventListener("copy", (event) => {
   if (!currentLead || !currentLead.revealed) return;
   const selected = String(document.getSelection());
-  if (selected && selected.includes(currentLead.phone.slice(-4))) {
+  if (selected && selected.includes(normalizePhoneDisplay(currentLead.phone).slice(-4))) {
     event.preventDefault();
     toast("Manual copy blocked by security policy", "warning");
   }

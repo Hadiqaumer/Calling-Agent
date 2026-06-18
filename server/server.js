@@ -27,7 +27,8 @@ const settingsRoutes = require("./routes/settings");
 const ipWhitelistRoutes = require("./routes/ip-whitelist");
 const reportRoutes = require("./routes/reports");
 const branchRoutes = require("./routes/branches");
-const { sendEodReport } = require("./utils/email");
+const { checkIpWhitelist } = require("./middleware/auth");
+const { sendEodReport, sendMissedEodReportIfNeeded } = require("./utils/email");
 const cron = require("node-cron");
 
 const app = express();
@@ -77,6 +78,7 @@ const authLimiter = rateLimit({
 });
 app.use("/api/auth/login", authLimiter);
 app.use("/api/auth/forgot-password", authLimiter);
+app.use("/api", checkIpWhitelist);
 
 // API routes
 app.use("/api/auth", authRoutes);
@@ -122,10 +124,11 @@ async function start() {
     cron.schedule(config.email.eodCron, () => {
       console.log("[Cron] Running daily sheet email...");
       sendEodReport();
+    }, {
+      timezone: config.email.timezone
     });
-    const cronHour = config.email.eodCron.split(' ')[1];
-    const displayTime = cronHour ? `${parseInt(cronHour)}:00` : 'scheduled time';
-    console.log(`[Cron] Daily sheet email scheduled: ${config.email.eodCron} (${displayTime})`);
+    console.log(`[Cron] Daily sheet email scheduled: ${config.email.eodCron} (${config.email.timezone}) to ${config.email.ownerEmail}`);
+    await sendMissedEodReportIfNeeded();
   }
 
   if (config.https.enabled && fs.existsSync(config.https.keyPath) && fs.existsSync(config.https.certPath)) {
