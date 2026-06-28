@@ -85,4 +85,24 @@ router.get("/daily-activity", requireRole("super_admin", "manager", "team_leader
   }
 });
 
+// DNC reminder - returns yesterday's DNC numbers marked by this agent
+router.get("/dnc-reminder", async (req, res) => {
+  try {
+    const user = req.user;
+    const { rows } = await query(
+      `SELECT l.phone, l.name, a.created_at, a.note
+       FROM attempts a
+       JOIN leads l ON a.lead_id = l.id
+       WHERE a.user_id = $1
+         AND a.status = 'do_not_call'
+         AND DATE(a.created_at AT TIME ZONE 'Asia/Karachi') = CURRENT_DATE AT TIME ZONE 'Asia/Karachi' - INTERVAL '1 day'
+       ORDER BY a.created_at DESC`,
+      [user.id]
+    );
+    res.json({ dncNumbers: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

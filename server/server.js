@@ -100,8 +100,16 @@ app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString(), env: config.env });
 });
 
-// Static files
-app.use(express.static(path.join(__dirname, "../public")));
+// Static files - no cache for JS/CSS/HTML so updates are always picked up
+app.use(express.static(path.join(__dirname, "../public"), {
+  etag: false,
+  lastModified: false,
+  setHeaders(res, filePath) {
+    if (filePath.endsWith(".js") || filePath.endsWith(".css") || filePath.endsWith(".html")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
+  }
+}));
 
 // SPA fallback
 app.get("*", (req, res) => {

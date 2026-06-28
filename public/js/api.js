@@ -105,7 +105,8 @@ const API = {
       const qs = new URLSearchParams(params).toString();
       return api(`/dashboard/agent-performance${qs ? `?${qs}` : ""}`);
     },
-    dailyActivity: () => api("/dashboard/daily-activity")
+    dailyActivity: () => api("/dashboard/daily-activity"),
+    dncReminder: () => api("/dashboard/dnc-reminder")
   },
   reports: {
     agentDetail: (params) => {

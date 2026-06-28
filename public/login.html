@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Login - LeadGuard</title>
-  <link rel="stylesheet" href="/css/styles.css?v=2">
+  <link rel="stylesheet" href="/css/styles.css?v=4">
   <style>
     .login-page { min-height:100vh; display:grid; place-items:center; background:linear-gradient(135deg,#0f766e 0%,#115e59 100%); }
     .login-card { background:#fff; padding:40px; border-radius:16px; box-shadow:0 25px 60px rgba(0,0,0,.25); width:100%; max-width:420px; }
@@ -15,17 +15,49 @@
     .login-card .field input { padding:13px 14px; }
     .login-card button.primary { width:100%; padding:14px; font-size:16px; }
     .login-error { color:#b42318; text-align:center; margin-top:12px; font-size:14px; min-height:20px; }
-    .demo-users { margin-top:20px; padding-top:20px; border-top:1px solid var(--line); }
-    .demo-users h4 { margin:0 0 10px; font-size:13px; color:var(--muted); text-transform:uppercase; }
-    .demo-users code { display:block; font-size:12px; padding:6px 10px; background:#f4f6f5; border-radius:6px; margin-bottom:6px; cursor:pointer; }
-    .demo-users code:hover { background:#e8eeec; }
     .step2 { display:none; }
     .step3 { display:none; }
     .qr-img { max-width:200px; margin:10px auto; display:block; }
     .secret-box { background:#f4f6f5; padding:10px; border-radius:6px; font-family:monospace; text-align:center; word-break:break-all; margin:10px 0; }
+
+    /* Toast for login page */
+    #loginToastContainer {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      max-width: 460px;
+    }
+    .login-toast {
+      padding: 16px 28px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.28);
+      animation: toastIn 0.25s ease;
+      width: 100%;
+      text-align: center;
+      opacity: 1;
+    }
+    .login-toast.success { background: #166534; }
+    .login-toast.error   { background: #b42318; }
+    .login-toast.info    { background: #0f766e; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
   </style>
 </head>
 <body>
+  <div id="loginToastContainer"></div>
+
   <div class="login-page">
     <div class="login-card">
       <div class="brand">
@@ -78,11 +110,7 @@
 
       <div class="login-error" id="loginError"></div>
 
-      <div class="demo-users">
-        <code data-email="super@leadguard.com" data-pass="super123">super@leadguard.com / super123</code>
-        <code data-email="manager@leadguard.com" data-pass="manager123">manager@leadguard.com / manager123</code>
-        <code data-email="agent1@leadguard.com" data-pass="agent123">agent1@leadguard.com / agent123</code>
-      </div>
+
     </div>
   </div>
 
@@ -91,6 +119,22 @@
     function escapeHtml(value) {
       return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
     }
+
+    function showLoginToast(message, type = "info", duration = 3500) {
+      const container = document.querySelector("#loginToastContainer");
+      // Remove any existing toasts first
+      container.innerHTML = "";
+      const el = document.createElement("div");
+      el.className = `login-toast ${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.transition = "opacity 0.4s ease";
+        el.style.opacity = "0";
+        setTimeout(() => el.remove(), 450);
+      }, duration);
+    }
+
     let tempToken = null;
 
     async function doLogin() {
@@ -98,7 +142,9 @@
       const password = document.querySelector('#loginPassword').value;
       const errorEl = document.querySelector('#loginError');
       errorEl.textContent = '';
-      errorEl.style.color = '#b42318';
+      const btn = document.querySelector('#loginBtn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
 
       try {
         const data = await API.auth.login(email, password);
@@ -107,11 +153,15 @@
           document.querySelector('#step1').style.display = 'none';
           document.querySelector('#step2').style.display = 'block';
           document.querySelector('#login2FACode').focus();
+          showLoginToast('Enter your 2FA code', 'info');
         } else {
-          saveAndRedirect(data.token, data.user);
+          showLoginToast('Login successful! Redirecting...', 'success', 1500);
+          setTimeout(() => saveAndRedirect(data.token, data.user), 800);
         }
       } catch (e) {
-        errorEl.textContent = e.message;
+        showLoginToast('Your password is incorrect. Please try again.', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
       }
     }
 
@@ -119,13 +169,13 @@
       const code = document.querySelector('#login2FACode').value.trim();
       const errorEl = document.querySelector('#loginError');
       errorEl.textContent = '';
-      errorEl.style.color = '#b42318';
 
       try {
         const data = await API.auth.login2FA(tempToken, code);
-        saveAndRedirect(data.token, data.user);
+        showLoginToast('Login successful! Redirecting...', 'success', 1500);
+        setTimeout(() => saveAndRedirect(data.token, data.user), 800);
       } catch (e) {
-        errorEl.textContent = e.message;
+        showLoginToast(e.message || 'Invalid 2FA code', 'error');
       }
     }
 
@@ -180,12 +230,7 @@
       }
     });
 
-    document.querySelectorAll('.demo-users code').forEach(el => {
-      el.addEventListener('click', () => {
-        document.querySelector('#loginEmail').value = el.dataset.email;
-        document.querySelector('#loginPassword').value = el.dataset.pass;
-      });
-    });
+
   </script>
 </body>
 </html>

@@ -134,7 +134,7 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
         branch_id: document.querySelector("#editUserBranch")?.value || null
       };
       const newPass = document.querySelector("#editPassword")?.value.trim();
-      if (newPass) payload.password = newPass;
+      if (newPass && newPass !== "••••••••") payload.password = newPass;
       await API.users.update(id, payload);
       closeModal();
       loadUsers();
@@ -246,7 +246,7 @@ document.querySelector("#userTable")?.addEventListener("click", async e => {
     openModal("Edit User", `
       <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(data.name)}"></label>
       <label class="field"><span>Email</span><input id="editEmail" value="${escapeHtml(data.email)}"></label>
-      <label class="field"><span>New Password</span><div style="position:relative;"><input id="editPassword" type="password" placeholder="password" style="padding-right:42px;"><button type="button" id="toggleEditPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
+      <label class="field"><span>Password</span><div style="position:relative;"><input id="editPassword" type="password" value="••••••••" autocomplete="new-password" style="padding-right:42px;" onfocus="if(this.value==='••••••••')this.value=''" onblur="if(this.value==='')this.value='••••••••'"><button type="button" id="toggleEditPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
       <label class="field"><span>Role</span>
         <select id="editRole">
           <option value="super_admin" ${data.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
@@ -397,19 +397,24 @@ function showDncrPopup(dw) {
 async function loadNextLead() {
   try {
     stopCooldownTimer();
+
+    // First call of session - show yesterday's DNC reminder
+    await checkDncReminder();
+
     const lead = await API.leads.next();
     currentLead = lead;
     currentLead.revealed = true;
-    dncPopupShownForLeadId = null;
+    dncPopupShownForLeadId = null; // always reset so new lead always checked
     startCallTimer();
+
+    // Show DNCR warning BEFORE renderAgentDesk so it shows on top
+    if (lead.dncWarning) {
+      dncPopupShownForLeadId = lead.id;
+      showDncrPopup(lead.dncWarning);
+    }
+
     renderAgentDesk();
     toast("Lead locked to you - Number revealed", "success");
-
-    // Show DNCR warning if this number was previously marked DNC
-    if (lead.dncWarning) {
-      showDncrPopup(lead.dncWarning);
-      dncPopupShownForLeadId = lead.id;
-    }
   } catch (e) {
     toast(e.message, "error");
   }
@@ -541,12 +546,6 @@ function renderAgentDesk() {
     document.querySelector("#submitStatusBtn").disabled = false;
     document.querySelector("#nextLeadBtn").disabled = true;
     stopCooldownTimer();
-
-    // Show DNCR warning for active lead if not already shown this session
-    if (currentLead.dncWarning && dncPopupShownForLeadId !== currentLead.id) {
-      showDncrPopup(currentLead.dncWarning);
-      dncPopupShownForLeadId = currentLead.id;
-    }
   } else {
     document.querySelector("#currentLeadTitle").textContent = "No lead selected";
     document.querySelector("#leadLockStatus").textContent = "Unlocked";
@@ -592,7 +591,37 @@ document.querySelector("#dncrPopupCloseBtn").addEventListener("click", () => {
   document.querySelector("#dncrPopup").style.display = "none";
 });
 
+// Daily DNC reminder - shown once per session when agent starts calling
+let dncReminderShown = false;
+
+async function checkDncReminder() {
+  if (dncReminderShown) return;
+  dncReminderShown = true;
+  try {
+    const data = await API.dashboard.dncReminder();
+    if (!data.dncNumbers || data.dncNumbers.length === 0) return;
+
+    const list = document.querySelector("#dncReminderList");
+    list.innerHTML = data.dncNumbers.map(n => `
+      <div style="background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;">
+        <strong style="font-size:15px;">${escapeHtml(String(n.phone))}</strong>
+        ${n.name ? `<span style="color:var(--muted);margin-left:8px;">${escapeHtml(n.name)}</span>` : ""}
+        ${n.note ? `<div style="font-size:12px;color:#b91c1c;margin-top:4px;">Note: ${escapeHtml(n.note)}</div>` : ""}
+      </div>
+    `).join("");
+    document.querySelector("#dncReminderPopup").style.display = "grid";
+  } catch (e) {
+    console.error("DNC reminder check failed:", e);
+  }
+}
+
+document.querySelector("#dncReminderCloseBtn").addEventListener("click", () => {
+  document.querySelector("#dncReminderPopup").style.display = "none";
+});
+
 // Leads view
+let leadsTotalPages = 1;
+
 async function loadLeads(page = 1) {
   leadsPage = page;
   const search = document.querySelector("#leadSearch").value.trim();
@@ -603,7 +632,11 @@ async function loadLeads(page = 1) {
   const params = { search, status, date_from: dateFrom, date_to: dateTo, page, limit: 20 };
   if (assignedTo) params.assigned_to = assignedTo;
   try {
-    const leads = await API.leads.list(params);
+    const result = await API.leads.list(params);
+    const leads = Array.isArray(result) ? result : (result.rows || []);
+    const total = Array.isArray(result) ? leads.length : (result.total || leads.length);
+    leadsTotalPages = Math.max(1, Math.ceil(total / 20));
+
     const tbody = document.querySelector("#leadsTable");
     if (leads.length === 0) {
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">No leads found</td></tr>`;
@@ -616,24 +649,47 @@ async function loadLeads(page = 1) {
           <td>${escapeHtml(l.campaign_name || l.campaign_id)}</td>
           <td><span class="status-pill ${l.status === 'locked' ? 'locked' : l.status === 'converted' ? 'converted' : 'neutral'}">${escapeHtml(l.status)}</span></td>
           <td>${l.attempts}</td>
-          <td>${escapeHtml(l.assigned_name || l.last_agent_name || "—")}</td>
+          <td>${escapeHtml(l.last_agent_name || l.assigned_name || l.locked_by_name || "—")}</td>
           <td>${formatDate(l.created_at)}</td>
         </tr>
       `).join("");
     }
-    renderPagination("#leadsPagination", leadsPage, 20, loadLeads);
+    renderPagination("#leadsPagination", leadsPage, leadsTotalPages, loadLeads);
   } catch (e) {
     toast(e.message, "error");
   }
 }
 
-function renderPagination(selector, page, limit, callback) {
+function renderPagination(selector, page, totalPages, callback) {
   const el = document.querySelector(selector);
+  if (!el) return;
+
+  let pages = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) pages.push(i);
+  } else {
+    const left = Math.max(2, page - 2);
+    const right = Math.min(totalPages - 1, page + 2);
+    pages.push(1);
+    if (left > 2) pages.push("...");
+    for (let i = left; i <= right; i++) pages.push(i);
+    if (right < totalPages - 1) pages.push("...");
+    pages.push(totalPages);
+  }
+
   el.innerHTML = `
-    <button ${page <= 1 ? 'disabled' : ''} onclick="(${callback.name})(${page - 1})">Prev</button>
-    <button class="active">${page}</button>
-    <button onclick="(${callback.name})(${page + 1})">Next</button>
+    <button ${page <= 1 ? 'disabled' : ''} data-pg="${page - 1}">Prev</button>
+    ${pages.map(p => {
+      if (p === "...") return `<button disabled style="border:none;background:none;color:var(--muted);min-width:36px">…</button>`;
+      return `<button class="${p === page ? 'active' : ''}" data-pg="${p}">${p}</button>`;
+    }).join("")}
+    <button ${page >= totalPages ? 'disabled' : ''} data-pg="${page + 1}">Next</button>
   `;
+
+  // Attach click handlers directly - no inline onclick needed
+  el.querySelectorAll("button[data-pg]").forEach(btn => {
+    btn.addEventListener("click", () => callback(parseInt(btn.dataset.pg)));
+  });
 }
 
 document.querySelector("#searchLeadsBtn").addEventListener("click", () => loadLeads(1));
@@ -1419,10 +1475,6 @@ document.addEventListener("copy", (event) => {
     try { initSocket(); } catch (e) { console.warn("Socket init failed:", e); }
     renderView();
 
-    // Auto-load next lead for agents so number shows immediately without button press
-    if (activeView === "agentView" && !currentLead && ["super_admin", "manager", "team_leader", "agent"].includes(currentUser?.role)) {
-      loadNextLead();
-    }
   } catch (e) {
     console.error("App init failed:", e);
     document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;

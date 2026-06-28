@@ -32,45 +32,61 @@ async function addAlert(severity, userId, message) {
 router.use(authenticate);
 
 router.get("/", async (req, res) => {
-  const { search, status, campaign_id, assigned_to, branch_id, date_from, date_to, page = 1, limit = 50 } = req.query;
+  const { search, status, campaign_id, assigned_to, branch_id, date_from, date_to, page = 1, limit = 20 } = req.query;
   const user = req.user;
-  let sql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name, b.name as branch_name,
-             (SELECT u2.name FROM attempts a2 LEFT JOIN users u2 ON a2.user_id = u2.id WHERE a2.lead_id = l.id ORDER BY a2.created_at DESC LIMIT 1) as last_agent_name
-             FROM leads l
-             LEFT JOIN campaigns c ON l.campaign_id = c.id
-             LEFT JOIN users u ON l.assigned_to = u.id
-             LEFT JOIN branches b ON l.branch_id = b.id
-             WHERE 1=1`;
+
+  // Build WHERE clause separately so we can reuse for count query
+  let where = `WHERE 1=1`;
   const params = [];
   let idx = 1;
 
   // Role-based row filtering
   if (user.role === 'agent') {
-    sql += ` AND (l.assigned_to = $${idx++} OR l.locked_by = $${idx++})`;
+    where += ` AND (l.assigned_to = $${idx++} OR l.locked_by = $${idx++})`;
     params.push(user.id, user.id);
   } else if (['manager', 'team_leader', 'auditor'].includes(user.role) && user.branch_id) {
-    sql += ` AND l.branch_id = $${idx++}`;
+    where += ` AND l.branch_id = $${idx++}`;
     params.push(user.branch_id);
   }
 
   if (search) {
-    sql += ` AND (l.phone ILIKE $${idx} OR l.name ILIKE $${idx} OR l.city ILIKE $${idx})`;
+    where += ` AND (l.phone ILIKE $${idx} OR l.name ILIKE $${idx} OR l.city ILIKE $${idx})`;
     params.push(`%${search}%`);
     idx++;
   }
-  if (status) { sql += ` AND l.status = $${idx++}`; params.push(status); }
-  if (campaign_id) { sql += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
-  if (assigned_to) { sql += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
-  if (branch_id) { sql += ` AND l.branch_id = $${idx++}`; params.push(branch_id); }
-  if (date_from) { sql += ` AND l.created_at >= $${idx++}`; params.push(`${date_from}T00:00:00`); }
-  if (date_to) { sql += ` AND l.created_at <= $${idx++}`; params.push(`${date_to}T23:59:59`); }
+  if (status) { where += ` AND l.status = $${idx++}`; params.push(status); }
+  if (campaign_id) { where += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
+  if (assigned_to) { where += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
+  if (branch_id) { where += ` AND l.branch_id = $${idx++}`; params.push(branch_id); }
+  if (date_from) { where += ` AND l.created_at >= $${idx++}`; params.push(`${date_from}T00:00:00`); }
+  if (date_to) { where += ` AND l.created_at <= $${idx++}`; params.push(`${date_to}T23:59:59`); }
 
-  sql += ` ORDER BY l.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
-  params.push(parseInt(limit), (parseInt(page) - 1) * parseInt(limit));
+  const joins = `FROM leads l
+    LEFT JOIN campaigns c ON l.campaign_id = c.id
+    LEFT JOIN users u ON l.assigned_to = u.id
+    LEFT JOIN branches b ON l.branch_id = b.id`;
+
+  const countSql = `SELECT COUNT(*) as total ${joins} ${where}`;
+
+  const dataSql = `SELECT l.*, c.name as campaign_name, u.name as assigned_name, b.name as branch_name,
+    (SELECT u3.name FROM attempts a2 LEFT JOIN users u3 ON a2.user_id = u3.id WHERE a2.lead_id = l.id ORDER BY a2.created_at DESC LIMIT 1) as last_agent_name,
+    (SELECT u4.name FROM users u4 WHERE u4.id = l.locked_by) as locked_by_name
+    ${joins} ${where}
+    ORDER BY l.created_at ASC LIMIT $${idx++} OFFSET $${idx++}`;
+
+  const dataParams = [...params, parseInt(limit), (parseInt(page) - 1) * parseInt(limit)];
 
   try {
-    const { rows } = await query(sql, params);
-    res.json(rows);
+    const [dataResult, countResult] = await Promise.all([
+      query(dataSql, dataParams),
+      query(countSql, params)
+    ]);
+    res.json({
+      rows: dataResult.rows,
+      total: parseInt(countResult.rows[0].total),
+      page: parseInt(page),
+      limit: parseInt(limit)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -114,7 +130,10 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
        AND (locked_by IS NULL OR locked_by = $1 OR locked_until <= NOW())
        AND (assigned_to IS NULL OR assigned_to = $1)
        ${branchFilter}
-       ORDER BY visible_at ASC LIMIT 1`,
+       ORDER BY
+         CASE WHEN status = 'new' THEN 0 ELSE 1 END ASC,
+         l.created_at ASC
+       LIMIT 1`,
       leadParams
     );
 
