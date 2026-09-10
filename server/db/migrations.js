@@ -39,7 +39,7 @@ const migrations = [
       city VARCHAR(100),
       source VARCHAR(100) DEFAULT 'manual',
       campaign_id UUID REFERENCES campaigns(id) ON DELETE SET NULL,
-      status VARCHAR(50) DEFAULT 'new' CHECK(status IN ('new','locked','retry_scheduled','callback_scheduled','in_progress','converted','closed','do_not_call','invalid')),
+      status VARCHAR(50) DEFAULT 'new' CHECK(status IN ('new','locked','retry_scheduled','callback_scheduled','in_progress','converted','closed','do_not_call','invalid','interested')),
       assigned_to UUID REFERENCES users(id) ON DELETE SET NULL,
       locked_by UUID REFERENCES users(id) ON DELETE SET NULL,
       locked_until TIMESTAMP,
@@ -195,6 +195,55 @@ const migrations = [
         ELSE regexp_replace(phone, '[^0-9]', '', 'g')
       END
       WHERE phone ~ '[^0-9+]' OR position('+' in substring(phone from 2)) > 0`
+  },
+  {
+    id: 18,
+    name: "add_interested_status_to_leads",
+    sql: `ALTER TABLE leads DROP CONSTRAINT IF EXISTS leads_status_check;
+      ALTER TABLE leads ADD CONSTRAINT leads_status_check CHECK(status IN ('new','locked','retry_scheduled','callback_scheduled','in_progress','converted','closed','do_not_call','invalid','interested'));`
+  },
+  {
+    id: 19,
+    name: "add_area_and_already_package_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS area VARCHAR(255);
+      ALTER TABLE leads ADD COLUMN IF NOT EXISTS already_package VARCHAR(50);`
+  },
+  {
+    id: 20,
+    name: "create_locations_table",
+    sql: `CREATE TABLE IF NOT EXISTS locations (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      ga_id VARCHAR(100),
+      building VARCHAR(255),
+      area_type VARCHAR(100),
+      zone_name VARCHAR(255),
+      retail_4_regions VARCHAR(255),
+      retail_16_areas VARCHAR(255),
+      latitude DECIMAL(10, 8),
+      longitude DECIMAL(11, 8),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_locations_zone ON locations(zone_name);`
+  },
+  {
+    id: 21,
+    name: "add_zone_name_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS zone_name VARCHAR(255);
+          CREATE INDEX IF NOT EXISTS idx_leads_zone ON leads(zone_name);`
+  },
+  {
+    id: 22,
+    name: "add_package_to_locations",
+    sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS package VARCHAR(50);
+          ALTER TABLE locations ADD COLUMN IF NOT EXISTS residential_units VARCHAR(100);
+          CREATE INDEX IF NOT EXISTS idx_locations_package ON locations(package);
+          CREATE INDEX IF NOT EXISTS idx_locations_building ON locations(building);
+          CREATE INDEX IF NOT EXISTS idx_locations_ga_id ON locations(ga_id);`
+  },
+  {
+    id: 23,
+    name: "add_packages_detail_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS packages_detail VARCHAR(255);`
   }
 ];
 

@@ -32,7 +32,7 @@ async function addAlert(severity, userId, message) {
 router.use(authenticate);
 
 router.get("/", async (req, res) => {
-  const { search, status, campaign_id, assigned_to, branch_id, date_from, date_to, page = 1, limit = 20 } = req.query;
+  const { search, status, campaign_id, assigned_to, branch_id, date_from, date_to, source, page = 1, limit = 20 } = req.query;
   const user = req.user;
 
   // Build WHERE clause separately so we can reuse for count query
@@ -54,10 +54,19 @@ router.get("/", async (req, res) => {
     params.push(`%${search}%`);
     idx++;
   }
-  if (status) { where += ` AND l.status = $${idx++}`; params.push(status); }
+  // statuses = comma-separated multiple statuses (e.g. "interested,in_progress")
+  if (status && status.includes(',')) {
+    const statusList = status.split(',').map(s => s.trim()).filter(Boolean);
+    where += ` AND l.status = ANY($${idx++}::text[])`;
+    params.push(statusList);
+  } else if (status) {
+    where += ` AND l.status = $${idx++}`;
+    params.push(status);
+  }
   if (campaign_id) { where += ` AND l.campaign_id = $${idx++}`; params.push(campaign_id); }
   if (assigned_to) { where += ` AND l.assigned_to = $${idx++}`; params.push(assigned_to); }
   if (branch_id) { where += ` AND l.branch_id = $${idx++}`; params.push(branch_id); }
+  if (source) { where += ` AND l.source = $${idx++}`; params.push(source); }
   if (date_from) { where += ` AND l.created_at >= $${idx++}`; params.push(`${date_from}T00:00:00`); }
   if (date_to) { where += ` AND l.created_at <= $${idx++}`; params.push(`${date_to}T23:59:59`); }
 
@@ -72,7 +81,7 @@ router.get("/", async (req, res) => {
     (SELECT u3.name FROM attempts a2 LEFT JOIN users u3 ON a2.user_id = u3.id WHERE a2.lead_id = l.id ORDER BY a2.created_at DESC LIMIT 1) as last_agent_name,
     (SELECT u4.name FROM users u4 WHERE u4.id = l.locked_by) as locked_by_name
     ${joins} ${where}
-    ORDER BY l.created_at ASC LIMIT $${idx++} OFFSET $${idx++}`;
+    ORDER BY l.updated_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
 
   const dataParams = [...params, parseInt(limit), (parseInt(page) - 1) * parseInt(limit)];
 
@@ -95,9 +104,13 @@ router.get("/", async (req, res) => {
 router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
   const user = req.user;
   try {
-    // Check existing lock
+    // Check existing lock - include campaign_name
     const { rows: active } = await query(
-      `SELECT l.*, b.name as branch_name FROM leads l LEFT JOIN branches b ON l.branch_id = b.id WHERE locked_by = $1 AND status = 'locked' AND locked_until > NOW()`,
+      `SELECT l.*, b.name as branch_name, c.name as campaign_name
+       FROM leads l
+       LEFT JOIN branches b ON l.branch_id = b.id
+       LEFT JOIN campaigns c ON l.campaign_id = c.id
+       WHERE l.locked_by = $1 AND l.status = 'locked' AND l.locked_until > NOW()`,
       [user.id]
     );
     if (active.length > 0) {
@@ -106,7 +119,6 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
         await query("UPDATE leads SET revealed = true WHERE id = $1", [activeLead.id]);
         activeLead.revealed = true;
       }
-      // Check DNC history for active lead too
       const { rows: dncCheckActive } = await query(
         `SELECT a.id, a.created_at, a.note, u.name as agent_name
          FROM attempts a
@@ -120,18 +132,24 @@ router.post("/next", requireRole("super_admin", "manager", "team_leader", "agent
       return res.json(activeLead);
     }
 
-    // Find eligible lead. Branch users only receive leads from their own branch.
+    // Find eligible lead - include campaign_name
+    // If leads are distributed (assigned_to = user), show those first
+    // Also allow unassigned leads (assigned_to IS NULL) for agents without assigned leads
     const branchFilter = user.branch_id ? "AND l.branch_id = $2" : "";
     const leadParams = user.branch_id ? [user.id, user.branch_id] : [user.id];
     const { rows: leads } = await query(
-      `SELECT l.*, b.name as branch_name FROM leads l LEFT JOIN branches b ON l.branch_id = b.id
-       WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress')
-       AND visible_at <= NOW()
-       AND (locked_by IS NULL OR locked_by = $1 OR locked_until <= NOW())
-       AND (assigned_to IS NULL OR assigned_to = $1)
+      `SELECT l.*, b.name as branch_name, c.name as campaign_name
+       FROM leads l
+       LEFT JOIN branches b ON l.branch_id = b.id
+       LEFT JOIN campaigns c ON l.campaign_id = c.id
+       WHERE l.status IN ('new','retry_scheduled','callback_scheduled','in_progress')
+       AND l.visible_at <= NOW()
+       AND (l.locked_by IS NULL OR l.locked_by = $1 OR l.locked_until <= NOW())
+       AND (l.assigned_to = $1 OR l.assigned_to IS NULL)
        ${branchFilter}
        ORDER BY
-         CASE WHEN status = 'new' THEN 0 ELSE 1 END ASC,
+         CASE WHEN l.assigned_to = $1 THEN 0 ELSE 1 END ASC,
+         CASE WHEN l.status = 'new' THEN 0 ELSE 1 END ASC,
          l.created_at ASC
        LIMIT 1`,
       leadParams
@@ -236,7 +254,7 @@ router.put("/:id", requireRole("super_admin", "manager", "team_leader"), async (
 });
 
 router.post("/import", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
-  const { rows: csvRows, campaignName, branch_id } = req.body;
+  const { rows: csvRows, campaignName, branch_id, distributeToAgents } = req.body;
   if (!csvRows || !Array.isArray(csvRows) || csvRows.length < 2) {
     return res.status(400).json({ error: "CSV needs header and data" });
   }
@@ -267,7 +285,20 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
     );
     const dncPhones = new Set(dncRows.map(r => normalizePhone(r.phone)));
 
+    // Get active agents for distribution
+    let agents = [];
+    if (distributeToAgents) {
+      const agentWhere = targetBranchId ? "AND branch_id = $1" : "";
+      const agentParams = targetBranchId ? [targetBranchId] : [];
+      const { rows: agentRows } = await query(
+        `SELECT id FROM users WHERE role = 'agent' AND active = true ${agentWhere} ORDER BY name ASC`,
+        agentParams
+      );
+      agents = agentRows.map(a => a.id);
+    }
+
     let imported = 0, skipped = 0, duplicate = 0, invalid = 0, dncSkipped = 0;
+    const importedLeadIds = [];
 
     for (let i = 1; i < csvRows.length; i++) {
       const row = csvRows[i];
@@ -289,9 +320,9 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
       }
       existing.add(phone);
 
-      await query(
+      const { rows: inserted } = await query(
         `INSERT INTO leads (phone, name, city, source, campaign_id, branch_id, last_note, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'new')`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'new') RETURNING id`,
         [
           phone,
           nameIdx >= 0 ? row[nameIdx] : "",
@@ -302,18 +333,34 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
           notesIdx >= 0 ? row[notesIdx] : ""
         ]
       );
+      importedLeadIds.push(inserted[0].id);
       imported++;
     }
 
-    const detail = `${duplicate} duplicate, ${invalid} invalid, ${dncSkipped} DNC skipped`;
+    // Auto-distribute leads equally among agents
+    let distributed = 0;
+    if (agents.length > 0 && importedLeadIds.length > 0) {
+      for (let i = 0; i < importedLeadIds.length; i++) {
+        const agentId = agents[i % agents.length];
+        await query(
+          "UPDATE leads SET assigned_to = $1 WHERE id = $2",
+          [agentId, importedLeadIds[i]]
+        );
+        distributed++;
+      }
+    }
+
+    const detail = `${duplicate} duplicate, ${invalid} invalid, ${dncSkipped} DNC skipped${distributed > 0 ? `, ${distributed} distributed to ${agents.length} agents` : ""}`;
     await logAudit(req.user.id, "csv_import", null, `${imported} imported, ${skipped} skipped (${detail})`, getClientIp(req), req.headers["user-agent"]);
-    emit(req.app.get("io"), "leads_imported", { imported, skipped, duplicate, invalid, dncSkipped, campaignId });
+    emit(req.app.get("io"), "leads_imported", { imported, skipped, duplicate, invalid, dncSkipped, campaignId, distributed });
     res.json({
       imported,
       skipped,
       duplicate,
       invalid,
       dncSkipped,
+      distributed,
+      agentsCount: agents.length,
       message: `${imported} leads imported. ${skipped} skipped (${detail}).`,
       campaignId
     });

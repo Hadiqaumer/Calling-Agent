@@ -62,7 +62,9 @@ function makeLead(phone, name, city, campaignName, campaignId, source = "manual"
     visibleAt: new Date().toISOString(),
     attempts: 0,
     revealed: false,
-    lastNote: ""
+    lastNote: "",
+    area: "",
+    alreadyPackage: ""
   };
 }
 
@@ -181,7 +183,9 @@ function getNextLeadForUser(user) {
   return lead;
 }
 
-function submitLeadStatus(lead, status, note, callbackAt) {
+function submitLeadStatus(lead, status, note, callbackAt, area, alreadyPackage) {
+  if (area !== undefined) lead.area = area;
+  if (alreadyPackage !== undefined) lead.alreadyPackage = alreadyPackage;
   const user = currentUser();
   const attempt = {
     id: crypto.randomUUID(),
@@ -379,6 +383,14 @@ function renderAgentDesk() {
   document.querySelector("#submitStatusBtn").disabled = !lead;
   document.querySelector("#nextLeadBtn").disabled = !!lead && lead.status === "locked";
 
+  if (lead) {
+    document.querySelector("#areaInput").value = lead.area || "";
+    document.querySelector("#alreadyPackageSelect").value = lead.alreadyPackage || "";
+  } else {
+    document.querySelector("#areaInput").value = "";
+    document.querySelector("#alreadyPackageSelect").value = "";
+  }
+
   const attempts = state.attempts.filter((attempt) => attempt.userId === user.id);
   const viewed = state.auditLogs.filter((log) => log.userId === user.id && log.action === "number_revealed").length;
   const converted = attempts.filter((attempt) => attempt.status === "converted").length;
@@ -535,10 +547,14 @@ document.querySelector("#submitStatusBtn").addEventListener("click", () => {
     lead,
     document.querySelector("#statusSelect").value,
     document.querySelector("#noteInput").value.trim(),
-    document.querySelector("#callbackAt").value
+    document.querySelector("#callbackAt").value,
+    document.querySelector("#areaInput").value.trim(),
+    document.querySelector("#alreadyPackageSelect").value
   );
   document.querySelector("#noteInput").value = "";
   document.querySelector("#callbackAt").value = "";
+  document.querySelector("#areaInput").value = "";
+  document.querySelector("#alreadyPackageSelect").value = "";
 
   const nextLead = getNextLeadForUser(user);
   if (!nextLead) {

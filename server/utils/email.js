@@ -161,13 +161,25 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
 
     // DNCR today
     const { rows: dncList } = await query(`
-      SELECT l.phone, u.name as agent_name, a.note, a.created_at
+      SELECT l.phone, l.zone_name, l.area, u.name as agent_name, a.note, a.created_at
       FROM attempts a
       JOIN leads l ON a.lead_id = l.id
       JOIN users u ON a.user_id = u.id
       WHERE a.status = 'do_not_call' AND DATE(a.created_at) = $1
       ORDER BY a.created_at DESC
       LIMIT 50
+    `, [today]);
+
+    // Top Zones today
+    const { rows: topZonesToday } = await query(`
+      SELECT l.zone_name, COUNT(a.id) as calls, 
+             COUNT(CASE WHEN a.status IN ('interested','converted','callback') THEN 1 END) as positives
+      FROM attempts a
+      JOIN leads l ON a.lead_id = l.id
+      WHERE DATE(a.created_at) = $1 AND l.zone_name IS NOT NULL
+      GROUP BY l.zone_name
+      ORDER BY calls DESC
+      LIMIT 5
     `, [today]);
 
     const subject = `Daily Sheet Report - ${today}`;
@@ -218,6 +230,23 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
     }
     html += `</div>`;
 
+    // Top Zones Activity
+    if (topZonesToday.length > 0) {
+      html += `<h3 style="color:#0f766e">Top Zones Activity</h3>`;
+      html += `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
+      html += `<thead><tr style="background:#edf6f4;text-align:left">`;
+      html += `<th>Zone Name</th><th>Total Calls</th><th>Positive Outcomes</th>`;
+      html += `</tr></thead><tbody>`;
+      for (const z of topZonesToday) {
+        html += `<tr style="border-bottom:1px solid #dbe3df">`;
+        html += `<td><strong>${z.zone_name}</strong></td>`;
+        html += `<td>${z.calls}</td>`;
+        html += `<td style="color:#166534">${z.positives}</td>`;
+        html += `</tr>`;
+      }
+      html += `</tbody></table>`;
+    }
+
     // Daily Sheet Table
     html += `<h3 style="color:#0f766e">Agent Daily Sheet</h3>`;
     html += `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
@@ -250,12 +279,14 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
       html += `<h3 style="color:#b42318">DNC Numbers Added Today</h3>`;
       html += `<table border="0" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
       html += `<thead><tr style="background:#fef2f2;text-align:left">`;
-      html += `<th>Phone</th><th>Agent</th><th>Time</th><th>Note</th>`;
+      html += `<th>Phone</th><th>Area/Zone</th><th>Agent</th><th>Time</th><th>Note</th>`;
       html += `</tr></thead><tbody>`;
       for (const d of dncList) {
         const time = new Date(d.created_at).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        const loc = d.zone_name ? `${d.area || ''} (${d.zone_name})` : (d.area || '—');
         html += `<tr style="border-bottom:1px solid #dbe3df">`;
         html += `<td><code>${d.phone}</code></td>`;
+        html += `<td>${loc}</td>`;
         html += `<td>${d.agent_name}</td>`;
         html += `<td>${time}</td>`;
         html += `<td>${d.note || "—"}</td>`;

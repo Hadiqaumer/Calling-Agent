@@ -26,7 +26,7 @@ router.use(authenticate);
 
 router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
   const user = req.user;
-  const { lead_id, status, note, callback_at } = req.body;
+  const { lead_id, status, note, callback_at, area, zone_name, already_package, packages_detail } = req.body;
   if (!lead_id || !status) return res.status(400).json({ error: "lead_id and status required" });
 
   try {
@@ -64,6 +64,7 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
       await addAlert("warning", user.id, `${user.name} late response: ${Math.floor(callDurationSeconds / 60)}m ${callDurationSeconds % 60}s on lead ${lead_id}`);
     }
 
+    // Status transition logic
     let newStatus = lead.status;
     let visibleAt = new Date();
     let assignedTo = user.id;
@@ -71,13 +72,14 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
     switch (status) {
       case "not_answered":
         newStatus = "retry_scheduled";
-        assignedTo = null;
-        visibleAt = new Date(Date.now() + 60 * 60 * 1000);
+        assignedTo = user.id;
+        // 4 attempts tak: 2-2 ghante baad retry
+        visibleAt = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 hours
         break;
       case "busy":
         newStatus = "retry_scheduled";
         assignedTo = user.id;
-        visibleAt = new Date(Date.now() + 60 * 60 * 1000);
+        visibleAt = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 hours
         break;
       case "callback":
         newStatus = "callback_scheduled";
@@ -85,7 +87,7 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
         visibleAt = callback_at ? new Date(callback_at) : new Date(Date.now() + 60 * 60 * 1000);
         break;
       case "interested":
-        newStatus = "in_progress";
+        newStatus = "interested";   // interested hi rakho taake Enquiry page mein dikhay
         assignedTo = user.id;
         break;
       case "converted":
@@ -101,10 +103,17 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
         assignedTo = null;
     }
 
+    // Enforce max 4 attempts per lead - if exceeded, close it
+    const newAttemptCount = lead.attempts + 1;
+    if (newAttemptCount >= 4 && !["converted", "do_not_call", "interested", "callback"].includes(status)) {
+      newStatus = "closed";
+      assignedTo = null;
+    }
+
     await query(
       `UPDATE leads SET status = $1, assigned_to = $2, locked_by = NULL, locked_until = NULL,
-       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL WHERE id = $5`,
-      [newStatus, assignedTo, note || "", visibleAt, lead_id]
+       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL, area = COALESCE($6, area), zone_name = COALESCE($7, zone_name), already_package = COALESCE($8, already_package), packages_detail = COALESCE($9, packages_detail) WHERE id = $5`,
+      [newStatus, assignedTo, note || "", visibleAt, lead_id, area || null, zone_name || null, already_package || null, packages_detail || null]
     );
 
     await query(

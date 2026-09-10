@@ -2,6 +2,7 @@ let activeView = "agentView";
 let currentLead = null;
 let socket = null;
 let leadsPage = 1;
+let leadsTotal = 0;
 let policy = { maxRevealsPerHour: 80, allowCopyButton: true };
 let callTimerInterval = null;
 let callTimerSeconds = 0;
@@ -515,14 +516,21 @@ async function submitStatus() {
   const status = document.querySelector("#statusSelect").value;
   const note = document.querySelector("#noteInput").value.trim();
   const callbackAt = document.querySelector("#callbackAt").value;
+  const zoneName = document.querySelector("#zoneSelect").value;
+  const area = zoneName; // Treat the selected zone as the area
+  const alreadyPackage = document.querySelector("#alreadyPackageSelect").value;
+  const packagesDetail = document.querySelector("#packagesDetailInput").value;
 
   try {
-    await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt });
+    await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt, area, zone_name: zoneName, already_package: alreadyPackage, packages_detail: packagesDetail });
     stopCallTimer();
     currentLead = null;
     dncPopupShownForLeadId = null;
     document.querySelector("#noteInput").value = "";
     document.querySelector("#callbackAt").value = "";
+    document.querySelector("#zoneSelect").value = "";
+    document.querySelector("#alreadyPackageSelect").value = "";
+    document.querySelector("#packagesDetailInput").value = "";
     renderAgentDesk();
     toast("Status submitted", "success");
     // 30-second pause before next lead
@@ -541,7 +549,19 @@ function renderAgentDesk() {
     document.querySelector("#leadLockStatus").textContent = "Locked to you";
     document.querySelector("#leadLockStatus").className = "status-pill locked";
     document.querySelector("#numberDisplay").textContent = currentLead.revealed ? normalizePhoneDisplay(currentLead.phone) : maskPhone(currentLead.phone);
-    document.querySelector("#leadMeta").textContent = `${currentLead.campaign_name || currentLead.campaign_id || ""} ${currentLead.city ? "| " + currentLead.city : ""} | Attempts: ${currentLead.attempts}`;
+    document.querySelector("#leadMeta").textContent = `${currentLead.campaign_name || ""} ${currentLead.city ? "| " + currentLead.city : ""} | Attempts: ${currentLead.attempts}`;
+    let targetArea = currentLead.zone_name || currentLead.area || currentLead.city || "";
+    let selectObj = document.querySelector("#zoneSelect");
+    selectObj.value = targetArea;
+
+    let badge = document.getElementById("selectedAreaBadge");
+    if (badge) {
+      badge.style.display = 'none';
+      badge.textContent = '';
+    }
+
+    document.querySelector("#alreadyPackageSelect").value = currentLead.already_package || "";
+    document.querySelector("#packagesDetailInput").value = currentLead.packages_detail || "";
     document.querySelector("#copyNumberBtn").disabled = !currentLead.revealed || !policy.allowCopyButton;
     document.querySelector("#submitStatusBtn").disabled = false;
     document.querySelector("#nextLeadBtn").disabled = true;
@@ -552,6 +572,16 @@ function renderAgentDesk() {
     document.querySelector("#leadLockStatus").className = "status-pill neutral";
     document.querySelector("#numberDisplay").textContent = "Click Get Next Call";
     document.querySelector("#leadMeta").textContent = "";
+    document.querySelector("#zoneSelect").value = "";
+    document.querySelector("#alreadyPackageSelect").value = "";
+    document.querySelector("#packagesDetailInput").value = "";
+    
+    let badge = document.getElementById("selectedAreaBadge");
+    if (badge) {
+      badge.style.display = 'none';
+      badge.textContent = '';
+    }
+    
     document.querySelector("#copyNumberBtn").disabled = true;
     document.querySelector("#submitStatusBtn").disabled = true;
     document.querySelector("#nextLeadBtn").disabled = false;
@@ -619,8 +649,83 @@ document.querySelector("#dncReminderCloseBtn").addEventListener("click", () => {
   document.querySelector("#dncReminderPopup").style.display = "none";
 });
 
+// ---- Enquiry Reminder (next day follow-up) ----
+let enquiryReminderShown = false;
+
+async function checkEnquiryReminder() {
+  if (enquiryReminderShown) return;
+  enquiryReminderShown = true;
+  try {
+    const data = await API.dashboard.enquiryReminder();
+    if (!data.enquiryNumbers || data.enquiryNumbers.length === 0) return;
+    const list = document.querySelector("#enquiryReminderList");
+    list.innerHTML = data.enquiryNumbers.map(n => `
+      <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-start;">
+        <div>
+          <strong style="font-size:16px;color:#0f766e;">${escapeHtml(normalizePhoneDisplay(n.phone))}</strong>
+          ${n.name ? `<span style="color:#374151;margin-left:8px;font-weight:600;">${escapeHtml(n.name)}</span>` : ""}
+          ${n.city ? `<span style="color:var(--muted);margin-left:6px;">| ${escapeHtml(n.city)}</span>` : ""}
+          <div style="font-size:12px;color:#0f766e;margin-top:4px;">
+            ✅ Kal <strong>Interested</strong> tha
+            ${n.campaign_name ? ` &nbsp;|&nbsp; ${escapeHtml(n.campaign_name)}` : ""}
+            &nbsp;|&nbsp; Attempts: ${n.attempts}
+          </div>
+        </div>
+        <span style="font-size:11px;color:var(--muted);white-space:nowrap;margin-left:10px;">${formatDate(n.last_attempt_at)}</span>
+      </div>
+    `).join("");
+    document.querySelector("#enquiryReminderPopup").style.display = "grid";
+  } catch (e) {
+    console.error("Enquiry reminder check failed:", e);
+  }
+}
+
+document.querySelector("#enquiryReminderCloseBtn").addEventListener("click", () => {
+  document.querySelector("#enquiryReminderPopup").style.display = "none";
+});
+
+// ---- Retry Due popup (no-response leads due after 2 hours) ----
+let retryCheckInterval = null;
+
+async function checkRetryDue() {
+  try {
+    const data = await API.dashboard.retryDue();
+    if (!data.retryLeads || data.retryLeads.length === 0) return;
+    const list = document.querySelector("#retryDueList");
+    list.innerHTML = data.retryLeads.map(n => `
+      <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">
+        <strong style="font-size:15px;color:#d97706;">${escapeHtml(normalizePhoneDisplay(n.phone))}</strong>
+        ${n.name ? `<span style="color:var(--muted);margin-left:8px;">${escapeHtml(n.name)}</span>` : ""}
+        ${n.city ? `<span style="color:var(--muted);margin-left:6px;">| ${escapeHtml(n.city)}</span>` : ""}
+        <div style="font-size:12px;color:#d97706;margin-top:4px;">
+          Attempts: <strong>${n.attempts}/4</strong>
+          ${n.campaign_name ? ` | ${escapeHtml(n.campaign_name)}` : ""}
+          | Due: ${formatDate(n.visible_at)}
+        </div>
+      </div>
+    `).join("");
+    document.querySelector("#retryDuePopup").style.display = "grid";
+    // Refresh enquiry list if open
+    if (activeView === "leadsView") loadLeads(leadsPage);
+  } catch (e) {
+    console.error("Retry due check failed:", e);
+  }
+}
+
+document.querySelector("#retryDueCloseBtn").addEventListener("click", () => {
+  document.querySelector("#retryDuePopup").style.display = "none";
+});
+
+function startRetryChecker() {
+  if (retryCheckInterval) clearInterval(retryCheckInterval);
+  // Check immediately, then every 5 minutes
+  checkRetryDue();
+  retryCheckInterval = setInterval(checkRetryDue, 5 * 60 * 1000);
+}
+
 // Leads view
 let leadsTotalPages = 1;
+let leadsPageSize = 10;
 
 async function loadLeads(page = 1) {
   leadsPage = page;
@@ -629,31 +734,49 @@ async function loadLeads(page = 1) {
   const dateFrom = document.querySelector("#leadDateFrom").value;
   const dateTo = document.querySelector("#leadDateTo").value;
   const assignedTo = document.querySelector("#leadAgentFilter").value;
-  const params = { search, status, date_from: dateFrom, date_to: dateTo, page, limit: 20 };
-  if (assignedTo) params.assigned_to = assignedTo;
+  const pageSizeEl = document.querySelector("#leadsPageSize");
+  if (pageSizeEl) leadsPageSize = parseInt(pageSizeEl.value) || 10;
+
+  // Default: interested + in_progress dono ek server call mein
+  const effectiveStatus = status || "interested,in_progress";
+  const params = { search, status: effectiveStatus, page, limit: leadsPageSize };
+  if (dateFrom) params.date_from = dateFrom;
+  if (dateTo) params.date_to = dateTo;
+
+  // Agent: sirf apne, Manager/Admin: sab ya selected
+  if (currentUser?.role === 'agent') {
+    params.assigned_to = currentUser.id;
+  } else if (assignedTo) {
+    params.assigned_to = assignedTo;
+  }
+
   try {
     const result = await API.leads.list(params);
     const leads = Array.isArray(result) ? result : (result.rows || []);
     const total = Array.isArray(result) ? leads.length : (result.total || leads.length);
-    leadsTotalPages = Math.max(1, Math.ceil(total / 20));
+    leadsTotal = total;
+    leadsTotalPages = Math.max(1, Math.ceil(total / leadsPageSize));
 
     const tbody = document.querySelector("#leadsTable");
     if (leads.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">No leads found</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">Koi enquiry lead nahi mila</td></tr>`;
     } else {
       tbody.innerHTML = leads.map(l => `
         <tr>
           <td>${escapeHtml(normalizePhoneDisplay(l.phone))}</td>
-          <td>${escapeHtml(l.name)}</td>
-          <td>${escapeHtml(l.city)}</td>
-          <td>${escapeHtml(l.campaign_name || l.campaign_id)}</td>
-          <td><span class="status-pill ${l.status === 'locked' ? 'locked' : l.status === 'converted' ? 'converted' : 'neutral'}">${escapeHtml(l.status)}</span></td>
+          <td>${escapeHtml(l.name || "—")}</td>
+          <td>${escapeHtml(l.city || "—")}</td>
+          <td>${escapeHtml(l.campaign_name || l.campaign_id || "—")}</td>
+          <td><span class="status-pill converted">${escapeHtml(l.status)}</span></td>
           <td>${l.attempts}</td>
           <td>${escapeHtml(l.last_agent_name || l.assigned_name || l.locked_by_name || "—")}</td>
-          <td>${formatDate(l.created_at)}</td>
-        </tr>
-      `).join("");
+          <td>${formatDate(l.updated_at || l.created_at)}</td>
+        </tr>`
+      ).join("");
     }
+    // Count show karo
+    const countEl = document.querySelector("#leadsCount");
+    if (countEl) countEl.textContent = `Total: ${total}`;
     renderPagination("#leadsPagination", leadsPage, leadsTotalPages, loadLeads);
   } catch (e) {
     toast(e.message, "error");
@@ -694,26 +817,87 @@ function renderPagination(selector, page, totalPages, callback) {
 
 document.querySelector("#searchLeadsBtn").addEventListener("click", () => loadLeads(1));
 document.querySelector("#leadSearch").addEventListener("keypress", e => { if (e.key === "Enter") loadLeads(1); });
+document.querySelector("#leadsPageSize")?.addEventListener("change", () => loadLeads(1));
+
+// ---- Data View (all leads) ----
+let dataPage = 1, dataTotalPages = 1;
+
+async function loadData(page = 1) {
+  dataPage = page;
+  const search = document.querySelector("#dataSearch").value.trim();
+  const status = document.querySelector("#dataStatusFilter").value;
+  const dateFrom = document.querySelector("#dataDateFrom").value;
+  const dateTo = document.querySelector("#dataDateTo").value;
+  const assignedTo = document.querySelector("#dataAgentFilter").value;
+  // Data page = sirf CSV uploaded leads (manager ne upload kiye)
+  const params = { search, status, source: "csv", date_from: dateFrom, date_to: dateTo, page, limit: 20 };
+  if (assignedTo) params.assigned_to = assignedTo;
+  try {
+    const result = await API.leads.list(params);
+    const leads = Array.isArray(result) ? result : (result.rows || []);
+    const total = Array.isArray(result) ? leads.length : (result.total || leads.length);
+    dataTotalPages = Math.max(1, Math.ceil(total / 20));
+
+    const tbody = document.querySelector("#dataTable");
+    if (leads.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">No records found</td></tr>`;
+    } else {
+      tbody.innerHTML = leads.map(l => `
+        <tr>
+          <td>${escapeHtml(normalizePhoneDisplay(l.phone))}</td>
+          <td>${escapeHtml(l.name || "—")}</td>
+          <td>${escapeHtml(l.city || "—")}</td>
+          <td>${escapeHtml(l.zone_name ? `${l.area || ''} (${l.zone_name})` : (l.area || '—'))}</td>
+          <td>${escapeHtml(l.campaign_name || "—")}</td>
+          <td><span class="status-pill ${l.status === 'locked' ? 'locked' : l.status === 'converted' || l.status === 'interested' ? 'converted' : 'neutral'}">${escapeHtml(l.status)}</span></td>
+          <td>${l.attempts}</td>
+          <td>${escapeHtml(l.last_agent_name || l.assigned_name || "—")}</td>
+          <td>${formatDate(l.created_at)}</td>
+        </tr>
+      `).join("");
+    }
+    renderPagination("#dataPagination", dataPage, dataTotalPages, loadData);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+async function populateDataAgentFilter() {
+  const select = document.querySelector("#dataAgentFilter");
+  if (!select || currentUser.role === 'agent') return;
+  try {
+    const users = await API.users.list();
+    const agents = users.filter(u => u.role === 'agent' && u.active);
+    const currentVal = select.value;
+    select.innerHTML = '<option value="">All Agents</option>' + agents.map(a =>
+      `<option value="${a.id}">${escapeHtml(a.name)}</option>`
+    ).join("");
+    select.value = currentVal;
+  } catch (e) { console.error("Load agents for data filter error:", e); }
+}
+
+document.querySelector("#searchDataBtn")?.addEventListener("click", () => loadData(1));
+document.querySelector("#dataSearch")?.addEventListener("keypress", e => { if (e.key === "Enter") loadData(1); });
+
+document.querySelector("#btnDataToday")?.addEventListener("click", () => {
+  const today = getLocalDateStr();
+  document.querySelector("#dataDateFrom").value = today;
+  document.querySelector("#dataDateTo").value = today;
+  loadData(1);
+});
+
+document.querySelector("#btnDataYesterday")?.addEventListener("click", () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yesterday = getLocalDateStr(d);
+  document.querySelector("#dataDateFrom").value = yesterday;
+  document.querySelector("#dataDateTo").value = yesterday;
+  loadData(1);
+});
 
 function getLocalDateStr(d = new Date()) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split("T")[0];
 }
-
-document.querySelector("#btnToday").addEventListener("click", () => {
-  const today = getLocalDateStr();
-  document.querySelector("#leadDateFrom").value = today;
-  document.querySelector("#leadDateTo").value = today;
-  loadLeads(1);
-});
-
-document.querySelector("#btnYesterday").addEventListener("click", () => {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const yesterday = getLocalDateStr(d);
-  document.querySelector("#leadDateFrom").value = yesterday;
-  document.querySelector("#leadDateTo").value = yesterday;
-  loadLeads(1);
-});
 
 // Manager view
 async function loadManagerStats() {
@@ -914,13 +1098,14 @@ async function loadDncrReport() {
       ? rows.map(r => `
         <tr>
           <td>${escapeHtml(normalizePhoneDisplay(r.phone))}</td>
+          <td>${escapeHtml(r.zone_name ? `${r.area || ''} (${r.zone_name})` : (r.area || '—'))}</td>
           <td>${escapeHtml(r.agent_name)}</td>
           <td>${formatDate(r.created_at)}</td>
           <td>${escapeHtml(r.campaign_name || "—")}</td>
           <td>${escapeHtml(r.reason || "—")}</td>
         </tr>
       `).join("")
-      : `<tr><td colspan="5" style="text-align:center;color:var(--muted)">No DNC records found</td></tr>`;
+      : `<tr><td colspan="6" style="text-align:center;color:var(--muted)">No DNC records found</td></tr>`;
   } catch (e) {
     toast(e.message, "error");
   }
@@ -934,10 +1119,13 @@ document.querySelector("#uploadBtn").addEventListener("click", async () => {
   const rows = parseCsv(text);
   const campaignName = document.querySelector("#campaignName").value.trim();
   const branchId = document.querySelector("#importBranchSelect")?.value || null;
+  const distributeToAgents = document.querySelector("#distributeToggle")?.checked || false;
   try {
-    const result = await API.leads.importCsv(rows, campaignName, branchId);
-    document.querySelector("#uploadResult").textContent = result.message;
-    toast(result.message, "success");
+    const result = await API.leads.importCsv(rows, campaignName, branchId, distributeToAgents);
+    let msg = result.message;
+    if (result.distributed > 0) msg += ` Distributed to ${result.agentsCount} agents.`;
+    document.querySelector("#uploadResult").textContent = msg;
+    toast(msg, "success");
     loadManagerStats();
   } catch (e) {
     toast(e.message, "error");
@@ -1294,6 +1482,8 @@ document.querySelector("#downloadMyReportBtn")?.addEventListener("click", downlo
 document.querySelector("#downloadDailySheetBtn")?.addEventListener("click", downloadDailySheet);
 document.querySelector("#downloadDncrBtn")?.addEventListener("click", downloadDncrReport);
 
+
+
 function downloadCsv(filename, rows) {
   if (!rows || rows.length === 0) { toast("No data to download", "warning"); return; }
   const headers = Object.keys(rows[0]);
@@ -1396,14 +1586,27 @@ function renderView() {
   if (activeView === "agentView") renderAgentDesk();
   if (activeView === "leadsView") {
     populateLeadsAgentFilter();
-    // Update title based on role
     const titleEl = document.querySelector("#leadsView .panel-header h3");
-    if (titleEl) titleEl.textContent = currentUser?.role === 'agent' ? 'My Leads' : 'All Leads';
-    // Default: show Today
-    const today = getLocalDateStr();
-    document.querySelector("#leadDateFrom").value = today;
-    document.querySelector("#leadDateTo").value = today;
+    if (titleEl) titleEl.textContent = "Enquiry";
+    // Agent ko apna filter hide karo
+    const agentFilterEl = document.querySelector("#leadAgentFilter");
+    if (agentFilterEl) {
+      agentFilterEl.style.display = currentUser?.role === 'agent' ? "none" : "";
+    }
+    // Default: interested auto-select, date clear
+    document.querySelector("#leadStatusFilter").value = "interested";
+    document.querySelector("#leadDateFrom").value = "";
+    document.querySelector("#leadDateTo").value = "";
+    document.querySelector("#leadSearch").value = "";
     loadLeads(1);
+  }
+  if (activeView === "dataView") {
+    populateDataAgentFilter();
+    // Default: aaj ka date
+    const today = getLocalDateStr();
+    document.querySelector("#dataDateFrom").value = today;
+    document.querySelector("#dataDateTo").value = today;
+    loadData(1);
   }
   if (activeView === "managerView") {
     ensureBranchesLoaded();
@@ -1418,6 +1621,7 @@ function renderView() {
     // Show/hide manager-only panels
     document.querySelector("#dailySheetPanel").style.display = isManager ? "" : "none";
     document.querySelector("#dncrPanel").style.display = isManager ? "" : "none";
+    // followupPanel, convertedPanel, overallPanel removed
 
     // Show/hide download CSV buttons (super_admin only)
     document.querySelector("#downloadMyReportBtn").style.display = isSuperAdmin ? "" : "none";
@@ -1454,6 +1658,15 @@ function initSocket() {
     document.querySelector("#connectionStatus").className = "status-dot offline";
     document.querySelector("#connectionStatus").title = "Disconnected";
   });
+  socket.on("status_updated", (data) => {
+    // Jab koi interested submit kare — Enquiry page foran refresh
+    if (data.status === "interested") {
+      if (activeView === "leadsView") loadLeads(1);
+    }
+  });
+  socket.on("leads_imported", () => {
+    if (activeView === "dataView") loadData(dataPage);
+  });
 }
 
 // Manual copy block
@@ -1466,14 +1679,120 @@ document.addEventListener("copy", (event) => {
   }
 });
 
+// Areas and Zones logic
+// Global Area Search logic
+function setupAreaSearch() {
+  const zoneSelect = document.getElementById('zoneSelect');
+  const searchResults = document.getElementById('areaSearchResults');
+  let debounceTimer;
+
+  if (!zoneSelect || !searchResults) return;
+
+  zoneSelect.addEventListener('input', (e) => {
+    clearTimeout(debounceTimer);
+    
+    const badge = document.getElementById('selectedAreaBadge');
+    if (badge) {
+      badge.style.display = 'none';
+      badge.textContent = '';
+    }
+    const q = e.target.value.trim();
+    
+    if (q.length < 2) {
+      searchResults.style.display = 'none';
+      return;
+    }
+
+    debounceTimer = setTimeout(async () => {
+      try {
+        const results = await API.areas.search(q);
+        renderSearchResults(results);
+      } catch (err) {
+        console.error("Search error:", err);
+      }
+    }, 300);
+  });
+
+  // Hide dropdown when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!zoneSelect.contains(e.target) && !searchResults.contains(e.target)) {
+      searchResults.style.display = 'none';
+    }
+  });
+
+  zoneSelect.addEventListener('focus', () => {
+    if (searchResults.innerHTML.trim() !== '' && zoneSelect.value.trim().length >= 2) {
+      searchResults.style.display = 'block';
+    }
+  });
+
+  function renderSearchResults(results) {
+    if (!results || results.length === 0) {
+      searchResults.innerHTML = '<div style="padding: 8px; color: var(--text-muted);">No results found</div>';
+      searchResults.style.display = 'block';
+      return;
+    }
+
+    searchResults.innerHTML = results.map(r => `
+      <div class="search-result-item" style="padding: 8px; border-bottom: 1px solid var(--border); cursor: pointer;" 
+           data-building="${escapeHtml(r.building || r.ga_id || r.zone_name || '')}" 
+           data-package="${escapeHtml(r.package || '')}">
+        <div style="font-weight: 500;">${escapeHtml(r.building || r.ga_id || r.zone_name)}</div>
+        <div style="font-size: 0.85em; color: var(--text-muted); display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
+          ${r.zone_name ? `<span>Zone: ${escapeHtml(r.zone_name)}</span>` : ''} 
+          ${r.ga_id ? `<span>| GID: ${escapeHtml(r.ga_id)}</span>` : ''}
+          ${r.package ? `<span style="background: var(--primary); color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; margin-left: auto;">${escapeHtml(r.package)}</span>` : ''}
+        </div>
+      </div>
+    `).join('');
+
+    searchResults.style.display = 'block';
+
+    const items = searchResults.querySelectorAll('.search-result-item');
+    items.forEach(item => {
+      item.addEventListener('click', () => {
+        zoneSelect.value = item.getAttribute('data-building');
+        const pkg = item.getAttribute('data-package');
+        
+        const badge = document.getElementById('selectedAreaBadge');
+        if (badge) {
+          if (pkg) {
+            badge.textContent = pkg;
+            badge.style.display = 'inline-block';
+          } else {
+            badge.style.display = 'none';
+            badge.textContent = '';
+          }
+        }
+        
+        // Auto-select package if possible
+        const packageSelect = document.getElementById('alreadyPackageSelect');
+        if (packageSelect && pkg) {
+           const pLower = pkg.toLowerCase();
+           if (pLower.includes('etisalat') || pLower === 'fne') packageSelect.value = 'etisalat';
+           else if (pLower === 'inzone' || pLower === 'tawn') packageSelect.value = 'du';
+        }
+        
+        searchResults.style.display = 'none';
+      });
+    });
+  }
+}
+
 // Init
 (async function() {
   try {
     const ok = await initAuth();
     if (!ok) return;
+    setupAreaSearch();
     updateNav();
     try { initSocket(); } catch (e) { console.warn("Socket init failed:", e); }
     renderView();
+    // Reminders - agent ke liye start karo
+    if (currentUser?.role === 'agent' || currentUser?.role === 'team_leader') {
+      await checkEnquiryReminder();
+      startRetryChecker();
+    }
 
   } catch (e) {
     console.error("App init failed:", e);

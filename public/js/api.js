@@ -63,7 +63,7 @@ const API = {
     },
     next: () => api("/leads/next", { method: "POST" }),
     reveal: (id) => api(`/leads/${id}/reveal`, { method: "POST" }),
-    importCsv: (rows, campaignName, branchId) => api("/leads/import", { method: "POST", body: JSON.stringify({ rows, campaignName, branch_id: branchId || null }) }),
+    importCsv: (rows, campaignName, branchId, distributeToAgents) => api("/leads/import", { method: "POST", body: JSON.stringify({ rows, campaignName, branch_id: branchId || null, distributeToAgents: !!distributeToAgents }) }),
     delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
   },
   attempts: {
@@ -106,7 +106,9 @@ const API = {
       return api(`/dashboard/agent-performance${qs ? `?${qs}` : ""}`);
     },
     dailyActivity: () => api("/dashboard/daily-activity"),
-    dncReminder: () => api("/dashboard/dnc-reminder")
+    dncReminder: () => api("/dashboard/dnc-reminder"),
+    enquiryReminder: () => api("/dashboard/enquiry-reminder"),
+    retryDue: () => api("/dashboard/retry-due")
   },
   reports: {
     agentDetail: (params) => {
@@ -128,6 +130,18 @@ const API = {
     myReport: (params) => {
       const qs = new URLSearchParams(params).toString();
       return api(`/reports/my-report?${qs}`);
+    },
+    followup: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/followup?${qs}`);
+    },
+    converted: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/converted?${qs}`);
+    },
+    overall: (params) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/reports/overall?${qs}`);
     }
   },
   branches: {
@@ -135,6 +149,11 @@ const API = {
     create: (data) => api("/branches", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/branches/${id}`, { method: "PUT", body: JSON.stringify(data) }),
     delete: (id) => api(`/branches/${id}`, { method: "DELETE" })
+  },
+  areas: {
+    zones: () => api("/areas/zones"),
+    buildings: (zone) => api(`/areas?zone=${encodeURIComponent(zone)}`),
+    search: (q) => api(`/areas/search?q=${encodeURIComponent(q)}`)
   },
   export: {
     leads: (params) => {

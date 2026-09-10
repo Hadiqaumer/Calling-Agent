@@ -53,6 +53,7 @@ function canAccess(view) {
   const access = {
     agentView: ["super_admin", "manager", "team_leader", "agent"],
     leadsView: ["super_admin", "manager", "team_leader", "agent"],
+    dataView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
     managerView: ["super_admin", "manager", "team_leader"],
     reportsView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
     securityView: ["super_admin", "manager", "auditor"],

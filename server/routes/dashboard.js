@@ -105,4 +105,58 @@ router.get("/dnc-reminder", async (req, res) => {
   }
 });
 
+// Enquiry reminder - kal ke interested leads jo aaj call karne hain (agent ke apne)
+router.get("/enquiry-reminder", async (req, res) => {
+  try {
+    const user = req.user;
+    const { rows } = await query(
+      `SELECT l.id, l.phone, l.name, l.city, l.attempts, l.status, c.name as campaign_name,
+              a.status as last_status, a.created_at as last_attempt_at
+       FROM leads l
+       LEFT JOIN campaigns c ON l.campaign_id = c.id
+       LEFT JOIN LATERAL (
+         SELECT status, created_at FROM attempts
+         WHERE lead_id = l.id AND status = 'interested'
+         ORDER BY created_at DESC LIMIT 1
+       ) a ON true
+       WHERE l.assigned_to = $1
+         AND l.status IN ('interested', 'in_progress')
+         AND DATE(COALESCE(a.created_at, l.updated_at) AT TIME ZONE 'Asia/Karachi') 
+             = (CURRENT_DATE AT TIME ZONE 'Asia/Karachi') - INTERVAL '1 day'
+       ORDER BY COALESCE(a.created_at, l.updated_at) DESC
+       LIMIT 50`,
+      [user.id]
+    );
+    res.json({ enquiryNumbers: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Retry due - returns leads with no_response that are due for retry (visible_at <= NOW, attempts < 4)
+router.get("/retry-due", async (req, res) => {
+  try {
+    const user = req.user;
+    const { rows } = await query(
+      `SELECT l.id, l.phone, l.name, l.city, l.attempts, l.visible_at, c.name as campaign_name,
+              a.status as last_status, a.created_at as last_attempt_at
+       FROM leads l
+       LEFT JOIN campaigns c ON l.campaign_id = c.id
+       LEFT JOIN LATERAL (
+         SELECT status, created_at FROM attempts
+         WHERE lead_id = l.id ORDER BY created_at DESC LIMIT 1
+       ) a ON true
+       WHERE l.assigned_to = $1
+         AND l.status = 'retry_scheduled'
+         AND l.visible_at <= NOW()
+         AND l.attempts < 4
+       ORDER BY l.visible_at ASC`,
+      [user.id]
+    );
+    res.json({ retryLeads: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

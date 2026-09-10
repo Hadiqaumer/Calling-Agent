@@ -54,6 +54,8 @@ router.get("/dncr", requireRole("super_admin", "manager", "team_leader", "audito
       SELECT 
         a.id,
         l.phone,
+        l.area,
+        l.zone_name,
         u.name as agent_name,
         a.created_at,
         a.note as reason,
@@ -199,6 +201,176 @@ router.get("/my-report", async (req, res) => {
     sql += ` GROUP BY u.id, u.name ORDER BY u.name`;
     const { rows } = await query(sql, params);
     res.json({ agents: rows, date: targetDate });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Follow-up Sheet: leads marked as interested/callback (in_progress/callback_scheduled)
+router.get("/followup", async (req, res) => {
+  const user = req.user;
+  const { date_from, date_to, agent_id, page = 1, limit = 50 } = req.query;
+  try {
+    let where = `WHERE l.status IN ('in_progress','callback_scheduled')`;
+    const params = [];
+    let idx = 1;
+
+    // Agents only see own follow-ups
+    if (user.role === 'agent') {
+      where += ` AND l.assigned_to = $${idx++}`;
+      params.push(user.id);
+    } else if (agent_id) {
+      where += ` AND l.assigned_to = $${idx++}`;
+      params.push(agent_id);
+    }
+
+    if (user.branch_id && user.role !== 'agent') {
+      where += ` AND l.branch_id = $${idx++}`;
+      params.push(user.branch_id);
+    }
+
+    if (date_from) { where += ` AND DATE(last_attempt.created_at) >= $${idx++}`; params.push(date_from); }
+    if (date_to)   { where += ` AND DATE(last_attempt.created_at) <= $${idx++}`; params.push(date_to); }
+
+    const countSql = `SELECT COUNT(*) as total FROM leads l
+      LEFT JOIN (SELECT DISTINCT ON (lead_id) lead_id, created_at, status, note, callback_at, user_id
+                 FROM attempts ORDER BY lead_id, created_at DESC) last_attempt ON last_attempt.lead_id = l.id
+      ${where}`;
+
+    const dataSql = `SELECT l.phone, l.name, l.city, l.area, l.zone_name, l.status, l.attempts, l.last_note,
+      c.name as campaign_name,
+      u.name as assigned_name,
+      last_attempt.created_at as last_attempt_at,
+      last_attempt.status as last_status,
+      last_attempt.note as last_note_attempt,
+      last_attempt.callback_at,
+      caller.name as last_caller
+      FROM leads l
+      LEFT JOIN campaigns c ON l.campaign_id = c.id
+      LEFT JOIN users u ON l.assigned_to = u.id
+      LEFT JOIN (SELECT DISTINCT ON (lead_id) lead_id, created_at, status, note, callback_at, user_id
+                 FROM attempts ORDER BY lead_id, created_at DESC) last_attempt ON last_attempt.lead_id = l.id
+      LEFT JOIN users caller ON last_attempt.user_id = caller.id
+      ${where}
+      ORDER BY COALESCE(last_attempt.callback_at, last_attempt.created_at) ASC
+      LIMIT $${idx++} OFFSET $${idx++}`;
+
+    const dataParams = [...params, parseInt(limit), (parseInt(page) - 1) * parseInt(limit)];
+
+    const [dataResult, countResult] = await Promise.all([
+      query(dataSql, dataParams),
+      query(countSql, params)
+    ]);
+
+    res.json({ rows: dataResult.rows, total: parseInt(countResult.rows[0].total), page: parseInt(page), limit: parseInt(limit) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Converted/Lead Sheet: leads that were converted (bought service)
+router.get("/converted", async (req, res) => {
+  const user = req.user;
+  const { date_from, date_to, agent_id, page = 1, limit = 50 } = req.query;
+  try {
+    let where = `WHERE l.status = 'converted'`;
+    const params = [];
+    let idx = 1;
+
+    if (user.role === 'agent') {
+      where += ` AND l.assigned_to = $${idx++}`;
+      params.push(user.id);
+    } else if (agent_id) {
+      where += ` AND l.assigned_to = $${idx++}`;
+      params.push(agent_id);
+    }
+
+    if (user.branch_id && user.role !== 'agent') {
+      where += ` AND l.branch_id = $${idx++}`;
+      params.push(user.branch_id);
+    }
+
+    if (date_from) { where += ` AND DATE(conv_attempt.created_at) >= $${idx++}`; params.push(date_from); }
+    if (date_to)   { where += ` AND DATE(conv_attempt.created_at) <= $${idx++}`; params.push(date_to); }
+
+    const countSql = `SELECT COUNT(*) as total FROM leads l
+      LEFT JOIN (SELECT DISTINCT ON (lead_id) lead_id, created_at, user_id, note
+                 FROM attempts WHERE status = 'converted' ORDER BY lead_id, created_at DESC) conv_attempt ON conv_attempt.lead_id = l.id
+      ${where}`;
+
+    const dataSql = `SELECT l.phone, l.name, l.city, l.area, l.zone_name, l.status, l.attempts, l.last_note,
+      c.name as campaign_name,
+      u.name as assigned_name,
+      conv_attempt.created_at as converted_at,
+      conv_attempt.note as conversion_note,
+      conv_caller.name as converted_by
+      FROM leads l
+      LEFT JOIN campaigns c ON l.campaign_id = c.id
+      LEFT JOIN users u ON l.assigned_to = u.id
+      LEFT JOIN (SELECT DISTINCT ON (lead_id) lead_id, created_at, user_id, note
+                 FROM attempts WHERE status = 'converted' ORDER BY lead_id, created_at DESC) conv_attempt ON conv_attempt.lead_id = l.id
+      LEFT JOIN users conv_caller ON conv_attempt.user_id = conv_caller.id
+      ${where}
+      ORDER BY conv_attempt.created_at DESC
+      LIMIT $${idx++} OFFSET $${idx++}`;
+
+    const dataParams = [...params, parseInt(limit), (parseInt(page) - 1) * parseInt(limit)];
+
+    const [dataResult, countResult] = await Promise.all([
+      query(dataSql, dataParams),
+      query(countSql, params)
+    ]);
+
+    res.json({ rows: dataResult.rows, total: parseInt(countResult.rows[0].total), page: parseInt(page), limit: parseInt(limit) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Overall report - all agents summary (manager/admin only)
+router.get("/overall", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+  const { date_from, date_to, branch_id } = req.query;
+  const from = date_from || new Date().toISOString().split("T")[0];
+  const to = date_to || from;
+  try {
+    let sql = `
+      SELECT
+        u.id, u.name as agent_name,
+        COUNT(a.id) as total_calls,
+        COUNT(CASE WHEN a.status IN ('interested','converted','callback') THEN 1 END) as connected,
+        COUNT(CASE WHEN a.status = 'converted' THEN 1 END) as converted,
+        COUNT(CASE WHEN a.status = 'interested' THEN 1 END) as interested,
+        COUNT(CASE WHEN a.status = 'callback' THEN 1 END) as callback_count,
+        COUNT(CASE WHEN a.status = 'not_answered' THEN 1 END) as not_answered,
+        COUNT(CASE WHEN a.status = 'busy' THEN 1 END) as busy,
+        COUNT(CASE WHEN a.status = 'do_not_call' THEN 1 END) as dnc_count,
+        COUNT(CASE WHEN a.status = 'not_interested' THEN 1 END) as not_interested,
+        COUNT(CASE WHEN a.call_duration_seconds > 180 THEN 1 END) as late_responses,
+        COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds
+      FROM users u
+      LEFT JOIN attempts a ON a.user_id = u.id
+        AND DATE(a.created_at) >= $1 AND DATE(a.created_at) <= $2
+      WHERE u.role = 'agent' AND u.active = true`;
+    const params = [from, to];
+    let idx = 3;
+    if (branch_id) {
+      sql += ` AND u.branch_id = $${idx++}`;
+      params.push(branch_id);
+    }
+    sql += ` GROUP BY u.id, u.name ORDER BY total_calls DESC`;
+    const { rows } = await query(sql, params);
+
+    const summary = {
+      total_calls: rows.reduce((s, r) => s + parseInt(r.total_calls), 0),
+      connected: rows.reduce((s, r) => s + parseInt(r.connected), 0),
+      converted: rows.reduce((s, r) => s + parseInt(r.converted), 0),
+      interested: rows.reduce((s, r) => s + parseInt(r.interested), 0),
+      dnc_count: rows.reduce((s, r) => s + parseInt(r.dnc_count), 0),
+      not_answered: rows.reduce((s, r) => s + parseInt(r.not_answered), 0),
+      busy: rows.reduce((s, r) => s + parseInt(r.busy), 0),
+    };
+
+    res.json({ agents: rows, summary, date_from: from, date_to: to });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -27,6 +27,7 @@ const settingsRoutes = require("./routes/settings");
 const ipWhitelistRoutes = require("./routes/ip-whitelist");
 const reportRoutes = require("./routes/reports");
 const branchRoutes = require("./routes/branches");
+const areaRoutes = require("./routes/areas");
 const { checkIpWhitelist } = require("./middleware/auth");
 const { sendEodReport, sendMissedEodReportIfNeeded } = require("./utils/email");
 const cron = require("node-cron");
@@ -94,6 +95,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/ip-whitelist", ipWhitelistRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/branches", branchRoutes);
+app.use("/api/areas", areaRoutes);
 
 // Health check
 app.get("/health", (req, res) => {
