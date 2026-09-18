@@ -46,7 +46,7 @@ router.get("/search", async (req, res) => {
     const { rows } = await query(
       `SELECT building, zone_name, ga_id, package
        FROM locations 
-       WHERE building ILIKE $1 OR zone_name ILIKE $1 OR ga_id ILIKE $1
+       WHERE building ILIKE $1 OR zone_name ILIKE $1 OR ga_id ILIKE $1 OR package ILIKE $1
        ORDER BY 
          CASE 
            WHEN building ILIKE $2 THEN 1 
@@ -58,6 +58,23 @@ router.get("/search", async (req, res) => {
       [searchTerm, `${q}%`] // $2 is for exact prefix matching ranking
     );
     res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Add a new area/location manually
+router.post("/", async (req, res) => {
+  const { building, zone_name, ga_id, package } = req.body;
+  if (!building) return res.status(400).json({ error: "Building name is required" });
+  
+  try {
+    const { rows } = await query(
+      `INSERT INTO locations (building, zone_name, ga_id, package)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [building, zone_name || null, ga_id || null, package || null]
+    );
+    res.json(rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

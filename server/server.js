@@ -43,7 +43,8 @@ app.use(helmet({
       scriptSrc: ["'self'", "'unsafe-inline'", "cdn.socket.io", "cdn.jsdelivr.net"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'", "ws:", "wss:"]
+      connectSrc: ["'self'", "ws:", "wss:"],
+      upgradeInsecureRequests: null
     }
   }
 }));
@@ -158,9 +159,9 @@ async function start() {
     socket.on("disconnect", () => console.log("Client disconnected:", socket.id));
   });
 
-  server.listen(config.port, () => {
-    console.log(`LeadGuard Server running at http${config.https.enabled ? 's' : ''}://127.0.0.1:${config.port}/`);
-    console.log(`Health check: http://127.0.0.1:${config.port}/health`);
+  server.listen(config.port, '0.0.0.0', () => {
+    console.log(`LeadGuard Server running at http${config.https.enabled ? 's' : ''}://localhost:${config.port}/`);
+    console.log(`Health check: http://localhost:${config.port}/health`);
   });
 }
 

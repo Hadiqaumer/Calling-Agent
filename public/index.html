@@ -84,16 +84,19 @@
 
               <label class="field">
                 <span>Call status</span>
-                <select id="statusSelect">
-                  <option value="not_answered">Not Answered</option>
-                  <option value="busy">Busy</option>
-                  <option value="callback">Callback Requested</option>
-                  <option value="interested">Interested</option>
-                  <option value="not_interested">Not Interested</option>
-                  <option value="wrong_number">Wrong Number</option>
-                  <option value="do_not_call">Do Not Call</option>
-                  <option value="converted">Converted</option>
-                </select>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <select id="statusSelect" style="flex: 1;">
+                    <option value="not_answered">Not Answered</option>
+                    <option value="busy">Busy</option>
+                    <option value="callback">Callback Requested</option>
+                    <option value="interested">Interested</option>
+                    <option value="not_interested">Not Interested</option>
+                    <option value="wrong_number">Wrong Number</option>
+                    <option value="do_not_call">Do Not Call</option>
+                    <option value="converted">Converted</option>
+                  </select>
+                  <button type="button" id="addCustomStatusBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add custom status">+</button>
+                </div>
               </label>
 
               <label class="field" id="callbackField">
@@ -103,8 +106,23 @@
 
               <label class="field" style="position: relative;">
                 <span>Area <span id="selectedAreaBadge" style="display: none; background: var(--primary, #0f766e); color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; margin-left: 8px; vertical-align: middle;"></span></span>
-                <input id="zoneSelect" type="text" placeholder="Search Area/Building..." autocomplete="off">
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <input id="zoneSelect" type="text" placeholder="Search Area/Building..." autocomplete="off" style="flex: 1;">
+                  <button type="button" id="addLocationBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add new Area/Building">+</button>
+                </div>
                 <div id="areaSearchResults" class="dropdown-results" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg); border: 1px solid var(--border); z-index: 1000; max-height: 200px; overflow-y: auto; border-radius: 4px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);"></div>
+              </label>
+
+              <label class="field">
+                <span>Package name</span>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <select id="packageNameSelect" style="flex: 1;">
+                    <option value="">Select Package</option>
+                    <option value="du">du</option>
+                    <option value="etisalat">Etisalat</option>
+                  </select>
+                  <button type="button" id="addCustomPackageBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add custom package">+</button>
+                </div>
               </label>
 
               <label class="field">
@@ -116,10 +134,6 @@
                 </select>
               </label>
 
-              <label class="field">
-                <span>Packages Detail</span>
-                <input id="packagesDetailInput" type="text" placeholder="Package details...">
-              </label>
 
               <label class="field">
                 <span>Agent note</span>
@@ -423,6 +437,11 @@
                     <th>Enquiry</th>
                     <th>Late</th>
                     <th>Avg Time</th>
+                    <th>Etisalat</th>
+                    <th>Du</th>
+                    <th>Inzone</th>
+                    <th>Tawn</th>
+                    <th>FNE</th>
                   </tr>
                 </thead>
                 <tbody id="myReportTable"></tbody>
@@ -447,7 +466,7 @@
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th></tr>
+                  <tr><th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th><th>Etisalat</th><th>Du</th><th>Inzone</th><th>Tawn</th><th>FNE</th></tr>
                 </thead>
                 <tbody id="dailySheetTable"></tbody>
               </table>

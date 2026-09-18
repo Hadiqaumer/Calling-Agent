@@ -244,6 +244,11 @@ const migrations = [
     id: 23,
     name: "add_packages_detail_to_leads",
     sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS packages_detail VARCHAR(255);`
+  },
+  {
+    id: 24,
+    name: "add_package_name_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS package_name VARCHAR(255);`
   }
 ];
 

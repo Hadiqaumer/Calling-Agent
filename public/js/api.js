@@ -153,7 +153,8 @@ const API = {
   areas: {
     zones: () => api("/areas/zones"),
     buildings: (zone) => api(`/areas?zone=${encodeURIComponent(zone)}`),
-    search: (q) => api(`/areas/search?q=${encodeURIComponent(q)}`)
+    search: (q) => api(`/areas/search?q=${encodeURIComponent(q)}`),
+    create: (data) => api("/areas", { method: "POST", body: JSON.stringify(data) })
   },
   export: {
     leads: (params) => {

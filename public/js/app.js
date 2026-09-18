@@ -234,6 +234,56 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
       toast(err.message, "error");
     }
   }
+
+  if (action === "createLocation") {
+    try {
+      const building = document.querySelector("#newLocBuilding").value.trim();
+      if (!building) {
+        toast("Building Name is required", "error");
+        return;
+      }
+      
+      const payload = {
+        building,
+        zone_name: document.querySelector("#newLocZone").value.trim(),
+        ga_id: document.querySelector("#newLocGid").value.trim(),
+        package: null
+      };
+      
+      const res = await API.areas.create(payload);
+      
+      // Auto-populate the search field
+      const zoneSelect = document.getElementById('zoneSelect');
+      if (zoneSelect) {
+        zoneSelect.value = res.building;
+        zoneSelect.dataset.zoneName = res.zone_name || res.building;
+        
+        const badge = document.getElementById('selectedAreaBadge');
+        if (badge) {
+          if (res.package) {
+            badge.textContent = res.package;
+            badge.style.display = 'inline-block';
+          } else {
+            badge.style.display = 'none';
+            badge.textContent = '';
+          }
+        }
+        
+        const packageSelect = document.getElementById('alreadyPackageSelect');
+        if (packageSelect && res.package) {
+           const pLower = res.package.toLowerCase();
+           if (pLower.includes('etisalat') || pLower === 'fne') packageSelect.value = 'etisalat';
+           else if (pLower === 'inzone' || pLower === 'tawn') packageSelect.value = 'du';
+        }
+      }
+      
+      closeModal();
+      toast("Location added and selected!", "success");
+    } catch (err) {
+      console.error("Create location error:", err);
+      toast(err.message, "error");
+    }
+  }
 });
 
 // Table event delegation for edit/delete
@@ -516,13 +566,13 @@ async function submitStatus() {
   const status = document.querySelector("#statusSelect").value;
   const note = document.querySelector("#noteInput").value.trim();
   const callbackAt = document.querySelector("#callbackAt").value;
-  const zoneName = document.querySelector("#zoneSelect").value;
-  const area = zoneName; // Treat the selected zone as the area
+  const area = document.querySelector("#zoneSelect").value;
+  const zoneName = document.querySelector("#zoneSelect").dataset.zoneName || area; // Extract actual zoneName from dataset
   const alreadyPackage = document.querySelector("#alreadyPackageSelect").value;
-  const packagesDetail = document.querySelector("#packagesDetailInput").value;
+  const packageName = document.querySelector("#packageNameSelect")?.value || "";
 
   try {
-    await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt, area, zone_name: zoneName, already_package: alreadyPackage, packages_detail: packagesDetail });
+    await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt, area, zone_name: zoneName, already_package: alreadyPackage, package_name: packageName });
     stopCallTimer();
     currentLead = null;
     dncPopupShownForLeadId = null;
@@ -530,7 +580,7 @@ async function submitStatus() {
     document.querySelector("#callbackAt").value = "";
     document.querySelector("#zoneSelect").value = "";
     document.querySelector("#alreadyPackageSelect").value = "";
-    document.querySelector("#packagesDetailInput").value = "";
+    if (document.querySelector("#packageNameSelect")) document.querySelector("#packageNameSelect").value = "";
     renderAgentDesk();
     toast("Status submitted", "success");
     // 30-second pause before next lead
@@ -561,7 +611,6 @@ function renderAgentDesk() {
     }
 
     document.querySelector("#alreadyPackageSelect").value = currentLead.already_package || "";
-    document.querySelector("#packagesDetailInput").value = currentLead.packages_detail || "";
     document.querySelector("#copyNumberBtn").disabled = !currentLead.revealed || !policy.allowCopyButton;
     document.querySelector("#submitStatusBtn").disabled = false;
     document.querySelector("#nextLeadBtn").disabled = true;
@@ -574,7 +623,6 @@ function renderAgentDesk() {
     document.querySelector("#leadMeta").textContent = "";
     document.querySelector("#zoneSelect").value = "";
     document.querySelector("#alreadyPackageSelect").value = "";
-    document.querySelector("#packagesDetailInput").value = "";
     
     let badge = document.getElementById("selectedAreaBadge");
     if (badge) {
@@ -953,6 +1001,11 @@ async function loadDailySheet() {
         <td style="color:var(--warning)">${a.not_responded}</td>
         <td style="color:var(--danger)">${a.dnc_count}</td>
         <td style="color:#2563eb">${a.enquiry}</td>
+        <td>${a.etisalat_count || 0}</td>
+        <td>${a.du_count || 0}</td>
+        <td>${a.inzone_count || 0}</td>
+        <td>${a.tawn_count || 0}</td>
+        <td>${a.fne_count || 0}</td>
       </tr>
     `).join("") + `
       <tr style="background:#f4f6f5;font-weight:700">
@@ -962,6 +1015,11 @@ async function loadDailySheet() {
         <td>${summary.not_responded}</td>
         <td>${summary.dnc_count}</td>
         <td>${summary.enquiry}</td>
+        <td>${summary.etisalat_count || 0}</td>
+        <td>${summary.du_count || 0}</td>
+        <td>${summary.inzone_count || 0}</td>
+        <td>${summary.tawn_count || 0}</td>
+        <td>${summary.fne_count || 0}</td>
       </tr>
     `;
   } catch (e) {
@@ -978,7 +1036,12 @@ function downloadDailySheet() {
     "Connected": a.connected,
     "Not Responded": a.not_responded,
     "DNC": a.dnc_count,
-    "Enquiry": a.enquiry
+    "Enquiry": a.enquiry,
+    "Etisalat": a.etisalat_count || 0,
+    "Du": a.du_count || 0,
+    "Inzone": a.inzone_count || 0,
+    "Tawn": a.tawn_count || 0,
+    "FNE": a.fne_count || 0
   }));
   rows.push({
     "Agent Name": "TOTAL",
@@ -986,7 +1049,12 @@ function downloadDailySheet() {
     "Connected": lastDailySheetData.summary.connected,
     "Not Responded": lastDailySheetData.summary.not_responded,
     "DNC": lastDailySheetData.summary.dnc_count,
-    "Enquiry": lastDailySheetData.summary.enquiry
+    "Enquiry": lastDailySheetData.summary.enquiry,
+    "Etisalat": lastDailySheetData.summary.etisalat_count || 0,
+    "Du": lastDailySheetData.summary.du_count || 0,
+    "Inzone": lastDailySheetData.summary.inzone_count || 0,
+    "Tawn": lastDailySheetData.summary.tawn_count || 0,
+    "FNE": lastDailySheetData.summary.fne_count || 0
   });
   downloadCsv(`daily-sheet-${date}.csv`, rows);
 }
@@ -1037,6 +1105,11 @@ async function loadMyReport() {
           <td>${a.enquiry}</td>
           <td>${a.late_responses}</td>
           <td>${avgMin}m ${avgRem}s</td>
+          <td>${a.etisalat_count || 0}</td>
+          <td>${a.du_count || 0}</td>
+          <td>${a.inzone_count || 0}</td>
+          <td>${a.tawn_count || 0}</td>
+          <td>${a.fne_count || 0}</td>
         </tr>
       `;
     }).join("");
@@ -1061,7 +1134,12 @@ function downloadMyReport() {
       "DNC": a.dnc_count,
       "Enquiry": a.enquiry,
       "Late Responses": a.late_responses,
-      "Avg Duration (sec)": avgSec
+      "Avg Duration (sec)": avgSec,
+      "Etisalat": a.etisalat_count || 0,
+      "Du": a.du_count || 0,
+      "Inzone": a.inzone_count || 0,
+      "Tawn": a.tawn_count || 0,
+      "FNE": a.fne_count || 0
     };
   });
   downloadCsv(`my-report-${date}.csv`, rows);
@@ -1684,7 +1762,18 @@ document.addEventListener("copy", (event) => {
 function setupAreaSearch() {
   const zoneSelect = document.getElementById('zoneSelect');
   const searchResults = document.getElementById('areaSearchResults');
+  const addLocBtn = document.getElementById('addLocationBtn');
   let debounceTimer;
+
+  if (addLocBtn) {
+    addLocBtn.addEventListener('click', () => {
+      openModal("Add Manual Area/Building", `
+        <label class="field"><span>Building Name (Required)</span><input id="newLocBuilding" placeholder="e.g. 151 RESIDENCE JUMEIRA GARDENS"></label>
+        <label class="field"><span>Zone Name (Optional)</span><input id="newLocZone" placeholder="e.g. DUBAI_AL SATWA"></label>
+        <label class="field"><span>GID (Optional)</span><input id="newLocGid" placeholder="e.g. 12345"></label>
+      `, `<button class="primary" data-action="createLocation">Save Area</button>`);
+    });
+  }
 
   if (!zoneSelect || !searchResults) return;
 
@@ -1736,6 +1825,7 @@ function setupAreaSearch() {
     searchResults.innerHTML = results.map(r => `
       <div class="search-result-item" style="padding: 8px; border-bottom: 1px solid var(--border); cursor: pointer;" 
            data-building="${escapeHtml(r.building || r.ga_id || r.zone_name || '')}" 
+           data-zone="${escapeHtml(r.zone_name || '')}"
            data-package="${escapeHtml(r.package || '')}">
         <div style="font-weight: 500;">${escapeHtml(r.building || r.ga_id || r.zone_name)}</div>
         <div style="font-size: 0.85em; color: var(--text-muted); display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
@@ -1752,6 +1842,7 @@ function setupAreaSearch() {
     items.forEach(item => {
       item.addEventListener('click', () => {
         zoneSelect.value = item.getAttribute('data-building');
+        zoneSelect.dataset.zoneName = item.getAttribute('data-zone') || item.getAttribute('data-building');
         const pkg = item.getAttribute('data-package');
         
         const badge = document.getElementById('selectedAreaBadge');
@@ -1778,6 +1869,104 @@ function setupAreaSearch() {
     });
   }
 }
+async function loadCustomStatuses() {
+  try {
+    const settings = await API.settings.get();
+    if (settings.customStatuses) {
+      const statuses = JSON.parse(settings.customStatuses);
+      const selects = [document.querySelector("#statusSelect"), document.querySelector("#leadStatusFilter"), document.querySelector("#dataStatusFilter")];
+      
+      selects.forEach(select => {
+        if (!select) return;
+        Array.from(select.options).forEach(opt => {
+          if (opt.dataset.custom) opt.remove();
+        });
+        statuses.forEach(status => {
+          const opt = document.createElement("option");
+          opt.value = status;
+          opt.textContent = status;
+          opt.dataset.custom = "true";
+          select.appendChild(opt);
+        });
+      });
+    }
+    
+    if (settings.customPackages) {
+      const packages = JSON.parse(settings.customPackages);
+      const pkgSelect = document.querySelector("#packageNameSelect");
+      if (pkgSelect) {
+        Array.from(pkgSelect.options).forEach(opt => {
+          if (opt.dataset.custom) opt.remove();
+        });
+        packages.forEach(pkg => {
+          const opt = document.createElement("option");
+          opt.value = pkg;
+          opt.textContent = pkg;
+          opt.dataset.custom = "true";
+          pkgSelect.appendChild(opt);
+        });
+      }
+    }
+  } catch (e) {
+    console.error("Failed to load custom statuses or packages", e);
+  }
+}
+
+document.querySelector("#addCustomStatusBtn")?.addEventListener("click", async () => {
+  const newStatus = prompt("Enter new custom status:");
+  if (!newStatus || !newStatus.trim()) return;
+  const statusStr = newStatus.trim();
+  
+  try {
+    const settings = await API.settings.get();
+    let statuses = [];
+    if (settings.customStatuses) {
+      statuses = JSON.parse(settings.customStatuses);
+    }
+    if (!statuses.includes(statusStr)) {
+      statuses.push(statusStr);
+      await API.settings.update({ customStatuses: statuses });
+      await loadCustomStatuses();
+      
+      const statusSelect = document.querySelector("#statusSelect");
+      if (statusSelect) statusSelect.value = statusStr;
+      
+      if (typeof toast === "function") toast("Custom status added", "success");
+    } else {
+      if (typeof toast === "function") toast("Status already exists", "info");
+    }
+  } catch (e) {
+    if (typeof toast === "function") toast(e.message, "error");
+  }
+});
+
+document.querySelector("#addCustomPackageBtn")?.addEventListener("click", async () => {
+  const newPkg = prompt("Enter new custom package:");
+  if (!newPkg || !newPkg.trim()) return;
+  const pkgStr = newPkg.trim();
+  
+  try {
+    const settings = await API.settings.get();
+    let packages = [];
+    if (settings.customPackages) {
+      packages = JSON.parse(settings.customPackages);
+    }
+    if (!packages.includes(pkgStr)) {
+      packages.push(pkgStr);
+      await API.settings.update({ customPackages: packages });
+      await loadCustomStatuses();
+      
+      const pkgSelect = document.querySelector("#packageNameSelect");
+      if (pkgSelect) pkgSelect.value = pkgStr;
+      
+      if (typeof toast === "function") toast("Custom package added", "success");
+    } else {
+      if (typeof toast === "function") toast("Package already exists", "info");
+    }
+  } catch (e) {
+    if (typeof toast === "function") toast(e.message, "error");
+  }
+});
 
 // Init
 (async function() {
@@ -1785,6 +1974,7 @@ function setupAreaSearch() {
     const ok = await initAuth();
     if (!ok) return;
     setupAreaSearch();
+    await loadCustomStatuses();
     updateNav();
     try { initSocket(); } catch (e) { console.warn("Socket init failed:", e); }
     renderView();

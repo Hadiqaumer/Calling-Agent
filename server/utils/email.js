@@ -124,9 +124,15 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
         COUNT(CASE WHEN a.status IN ('interested','converted','callback') THEN 1 END) as connected,
         COUNT(CASE WHEN a.status IN ('not_answered','busy','wrong_number','not_interested') THEN 1 END) as not_responded,
         COUNT(CASE WHEN a.status = 'do_not_call' THEN 1 END) as dnc_count,
-        COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry
+        COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry,
+        COUNT(CASE WHEN l.already_package ILIKE '%du%' THEN 1 END) as du_calls,
+        COUNT(CASE WHEN l.already_package ILIKE '%etisalat%' OR l.already_package ILIKE '%etisalate%' THEN 1 END) as etisalat_calls,
+        COUNT(CASE WHEN COALESCE(l.zone_name, l.area) ILIKE '%fne%' THEN 1 END) as fne_calls,
+        COUNT(CASE WHEN COALESCE(l.zone_name, l.area) ILIKE '%town%' THEN 1 END) as town_calls,
+        MODE() WITHIN GROUP (ORDER BY COALESCE(l.zone_name, l.area, '-')) as top_area
       FROM users u
       LEFT JOIN attempts a ON a.user_id = u.id AND DATE(a.created_at) = $1
+      LEFT JOIN leads l ON a.lead_id = l.id
       WHERE u.role = 'agent' AND u.active = true
       GROUP BY u.id, u.name
       ORDER BY total_dialed DESC
@@ -137,7 +143,11 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
       connected: agents.reduce((s, r) => s + parseInt(r.connected), 0),
       not_responded: agents.reduce((s, r) => s + parseInt(r.not_responded), 0),
       dnc_count: agents.reduce((s, r) => s + parseInt(r.dnc_count), 0),
-      enquiry: agents.reduce((s, r) => s + parseInt(r.enquiry), 0)
+      enquiry: agents.reduce((s, r) => s + parseInt(r.enquiry), 0),
+      du_calls: agents.reduce((s, r) => s + parseInt(r.du_calls || 0), 0),
+      etisalat_calls: agents.reduce((s, r) => s + parseInt(r.etisalat_calls || 0), 0),
+      fne_calls: agents.reduce((s, r) => s + parseInt(r.fne_calls || 0), 0),
+      town_calls: agents.reduce((s, r) => s + parseInt(r.town_calls || 0), 0)
     };
 
     // Lead Pipeline Summary (overall database health)
@@ -249,9 +259,10 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
 
     // Daily Sheet Table
     html += `<h3 style="color:#0f766e">Agent Daily Sheet</h3>`;
-    html += `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:20px">`;
+    html += `<div style="overflow-x:auto;">`;
+    html += `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:20px;white-space:nowrap;">`;
     html += `<thead><tr style="background:#edf6f4;text-align:left">`;
-    html += `<th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th>`;
+    html += `<th>Agent Name</th><th>Total Dialed</th><th>Conn.</th><th>No Resp.</th><th>DNC</th><th>Enq.</th><th>DU</th><th>Etisalat</th><th>FNE</th><th>Town</th><th>Top Area</th>`;
     html += `</tr></thead><tbody>`;
     for (const a of agents) {
       html += `<tr style="border-bottom:1px solid #dbe3df">`;
@@ -261,6 +272,11 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
       html += `<td style="color:#a15c07">${a.not_responded}</td>`;
       html += `<td style="color:#b42318">${a.dnc_count}</td>`;
       html += `<td style="color:#2563eb">${a.enquiry}</td>`;
+      html += `<td>${a.du_calls}</td>`;
+      html += `<td>${a.etisalat_calls}</td>`;
+      html += `<td>${a.fne_calls}</td>`;
+      html += `<td>${a.town_calls}</td>`;
+      html += `<td style="font-size:10px;white-space:normal;max-width:150px">${a.top_area && a.top_area !== '-' ? a.top_area : '—'}</td>`;
       html += `</tr>`;
     }
     // Total row
@@ -271,8 +287,13 @@ async function sendEodReport(reportDate = getReportDate(), options = {}) {
     html += `<td>${summary.not_responded}</td>`;
     html += `<td>${summary.dnc_count}</td>`;
     html += `<td>${summary.enquiry}</td>`;
+    html += `<td>${summary.du_calls}</td>`;
+    html += `<td>${summary.etisalat_calls}</td>`;
+    html += `<td>${summary.fne_calls}</td>`;
+    html += `<td>${summary.town_calls}</td>`;
+    html += `<td>—</td>`;
     html += `</tr>`;
-    html += `</tbody></table>`;
+    html += `</tbody></table></div>`;
 
     // DNCR Section
     if (dncList.length > 0) {

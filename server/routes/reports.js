@@ -24,9 +24,16 @@ router.get("/agent-detail", requireRole("super_admin", "manager", "team_leader",
         COUNT(CASE WHEN a.status = 'not_interested' THEN 1 END) as not_interested,
         COUNT(CASE WHEN a.call_duration_seconds > 180 THEN 1 END) as late_responses,
         COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds,
-        COALESCE(SUM(a.call_duration_seconds), 0) as total_duration_seconds
+        COALESCE(SUM(a.call_duration_seconds), 0) as total_duration_seconds,
+        COUNT(CASE WHEN l.already_package ILIKE 'etisalat' THEN 1 END) as etisalat_count,
+        COUNT(CASE WHEN l.already_package ILIKE 'du' THEN 1 END) as du_count,
+        COUNT(CASE WHEN loc.package = 'INZONE' THEN 1 END) as inzone_count,
+        COUNT(CASE WHEN loc.package = 'TAWN' THEN 1 END) as tawn_count,
+        COUNT(CASE WHEN loc.package = 'FNE' THEN 1 END) as fne_count
       FROM users u
       LEFT JOIN attempts a ON a.user_id = u.id AND DATE(a.created_at) = $1
+      LEFT JOIN leads l ON a.lead_id = l.id
+      LEFT JOIN (SELECT zone_name, building, MAX(package) as package FROM locations WHERE package IS NOT NULL GROUP BY zone_name, building) loc ON l.zone_name = loc.zone_name AND l.area = loc.building
       WHERE u.role = 'agent' AND u.active = true`;
     const params = [targetDate];
     let idx = 2;
@@ -130,9 +137,16 @@ router.get("/daily-sheet", requireRole("super_admin", "manager", "team_leader", 
         COUNT(CASE WHEN a.status IN ('interested','converted','callback') THEN 1 END) as connected,
         COUNT(CASE WHEN a.status IN ('not_answered','busy','wrong_number','not_interested') THEN 1 END) as not_responded,
         COUNT(CASE WHEN a.status = 'do_not_call' THEN 1 END) as dnc_count,
-        COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry
+        COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry,
+        COUNT(CASE WHEN l.already_package ILIKE 'etisalat' THEN 1 END) as etisalat_count,
+        COUNT(CASE WHEN l.already_package ILIKE 'du' THEN 1 END) as du_count,
+        COUNT(CASE WHEN loc.package = 'INZONE' THEN 1 END) as inzone_count,
+        COUNT(CASE WHEN loc.package = 'TAWN' THEN 1 END) as tawn_count,
+        COUNT(CASE WHEN loc.package = 'FNE' THEN 1 END) as fne_count
       FROM users u
       LEFT JOIN attempts a ON a.user_id = u.id AND DATE(a.created_at) = $1
+      LEFT JOIN leads l ON a.lead_id = l.id
+      LEFT JOIN (SELECT zone_name, building, MAX(package) as package FROM locations WHERE package IS NOT NULL GROUP BY zone_name, building) loc ON l.zone_name = loc.zone_name AND l.area = loc.building
       WHERE u.role = 'agent' AND u.active = true`;
     const params = [targetDate];
     if (branch_id) {
@@ -147,7 +161,12 @@ router.get("/daily-sheet", requireRole("super_admin", "manager", "team_leader", 
       connected: rows.reduce((s, r) => s + parseInt(r.connected), 0),
       not_responded: rows.reduce((s, r) => s + parseInt(r.not_responded), 0),
       dnc_count: rows.reduce((s, r) => s + parseInt(r.dnc_count), 0),
-      enquiry: rows.reduce((s, r) => s + parseInt(r.enquiry), 0)
+      enquiry: rows.reduce((s, r) => s + parseInt(r.enquiry), 0),
+      etisalat_count: rows.reduce((s, r) => s + parseInt(r.etisalat_count), 0),
+      du_count: rows.reduce((s, r) => s + parseInt(r.du_count), 0),
+      inzone_count: rows.reduce((s, r) => s + parseInt(r.inzone_count), 0),
+      tawn_count: rows.reduce((s, r) => s + parseInt(r.tawn_count), 0),
+      fne_count: rows.reduce((s, r) => s + parseInt(r.fne_count), 0)
     };
 
     res.json({ agents: rows, summary, date: targetDate });
@@ -182,9 +201,16 @@ router.get("/my-report", async (req, res) => {
         COUNT(CASE WHEN a.status = 'not_interested' THEN 1 END) as not_interested,
         COUNT(CASE WHEN a.status IN ('callback','interested') THEN 1 END) as enquiry,
         COUNT(CASE WHEN a.call_duration_seconds > 180 THEN 1 END) as late_responses,
-        COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds
+        COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds,
+        COUNT(CASE WHEN l.already_package ILIKE 'etisalat' THEN 1 END) as etisalat_count,
+        COUNT(CASE WHEN l.already_package ILIKE 'du' THEN 1 END) as du_count,
+        COUNT(CASE WHEN loc.package = 'INZONE' THEN 1 END) as inzone_count,
+        COUNT(CASE WHEN loc.package = 'TAWN' THEN 1 END) as tawn_count,
+        COUNT(CASE WHEN loc.package = 'FNE' THEN 1 END) as fne_count
       FROM users u
       LEFT JOIN attempts a ON a.user_id = u.id AND DATE(a.created_at) = $1
+      LEFT JOIN leads l ON a.lead_id = l.id
+      LEFT JOIN (SELECT zone_name, building, MAX(package) as package FROM locations WHERE package IS NOT NULL GROUP BY zone_name, building) loc ON l.zone_name = loc.zone_name AND l.area = loc.building
       WHERE u.role = 'agent' AND u.active = true`;
     const params = [targetDate];
     let idx = 2;
@@ -346,10 +372,17 @@ router.get("/overall", requireRole("super_admin", "manager", "team_leader", "aud
         COUNT(CASE WHEN a.status = 'do_not_call' THEN 1 END) as dnc_count,
         COUNT(CASE WHEN a.status = 'not_interested' THEN 1 END) as not_interested,
         COUNT(CASE WHEN a.call_duration_seconds > 180 THEN 1 END) as late_responses,
-        COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds
+        COALESCE(AVG(a.call_duration_seconds), 0) as avg_duration_seconds,
+        COUNT(CASE WHEN l.already_package ILIKE 'etisalat' THEN 1 END) as etisalat_count,
+        COUNT(CASE WHEN l.already_package ILIKE 'du' THEN 1 END) as du_count,
+        COUNT(CASE WHEN loc.package = 'INZONE' THEN 1 END) as inzone_count,
+        COUNT(CASE WHEN loc.package = 'TAWN' THEN 1 END) as tawn_count,
+        COUNT(CASE WHEN loc.package = 'FNE' THEN 1 END) as fne_count
       FROM users u
       LEFT JOIN attempts a ON a.user_id = u.id
         AND DATE(a.created_at) >= $1 AND DATE(a.created_at) <= $2
+      LEFT JOIN leads l ON a.lead_id = l.id
+      LEFT JOIN (SELECT zone_name, building, MAX(package) as package FROM locations WHERE package IS NOT NULL GROUP BY zone_name, building) loc ON l.zone_name = loc.zone_name AND l.area = loc.building
       WHERE u.role = 'agent' AND u.active = true`;
     const params = [from, to];
     let idx = 3;
@@ -368,6 +401,11 @@ router.get("/overall", requireRole("super_admin", "manager", "team_leader", "aud
       dnc_count: rows.reduce((s, r) => s + parseInt(r.dnc_count), 0),
       not_answered: rows.reduce((s, r) => s + parseInt(r.not_answered), 0),
       busy: rows.reduce((s, r) => s + parseInt(r.busy), 0),
+      etisalat_count: rows.reduce((s, r) => s + parseInt(r.etisalat_count), 0),
+      du_count: rows.reduce((s, r) => s + parseInt(r.du_count), 0),
+      inzone_count: rows.reduce((s, r) => s + parseInt(r.inzone_count), 0),
+      tawn_count: rows.reduce((s, r) => s + parseInt(r.tawn_count), 0),
+      fne_count: rows.reduce((s, r) => s + parseInt(r.fne_count), 0)
     };
 
     res.json({ agents: rows, summary, date_from: from, date_to: to });

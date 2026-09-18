@@ -259,9 +259,18 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
     return res.status(400).json({ error: "CSV needs header and data" });
   }
 
-  const headers = csvRows[0].map(h => h.replace(/^\uFEFF/, "").trim().toLowerCase());
-  const phoneIdx = headers.indexOf("phone");
-  if (phoneIdx < 0) return res.status(400).json({ error: "Missing phone column" });
+  const headers = csvRows[0].map(h => String(h).replace(/^\uFEFF/, "").trim().toLowerCase());
+  let phoneIdx = headers.indexOf("phone");
+  let startIdx = 1;
+
+  if (phoneIdx < 0) {
+    // If no phone header, assume column 0 is phone
+    phoneIdx = 0;
+    // If the first row's first column looks like a number, process it as data instead of header
+    if (/^\+?\d{6,}$/.test(headers[0])) {
+      startIdx = 0;
+    }
+  }
 
   const nameIdx = headers.indexOf("name");
   const cityIdx = headers.indexOf("city");
@@ -300,7 +309,7 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
     let imported = 0, skipped = 0, duplicate = 0, invalid = 0, dncSkipped = 0;
     const importedLeadIds = [];
 
-    for (let i = 1; i < csvRows.length; i++) {
+    for (let i = startIdx; i < csvRows.length; i++) {
       const row = csvRows[i];
       const phone = normalizePhone(row[phoneIdx]);
       if (!phone || phone.length < 7) {
