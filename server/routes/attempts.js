@@ -26,7 +26,7 @@ router.use(authenticate);
 
 router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
   const user = req.user;
-  const { lead_id, status, note, callback_at, area, zone_name, already_package, package_name } = req.body;
+  const { lead_id, status, name, note, callback_at, area, zone_name, already_package, package_name } = req.body;
   if (!lead_id || !status) return res.status(400).json({ error: "lead_id and status required" });
 
   try {
@@ -112,8 +112,8 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
 
     await query(
       `UPDATE leads SET status = $1, assigned_to = $2, locked_by = NULL, locked_until = NULL,
-       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL, area = COALESCE($6, area), zone_name = COALESCE($7, zone_name), already_package = COALESCE($8, already_package), package_name = COALESCE($9, package_name) WHERE id = $5`,
-      [newStatus, assignedTo, note || "", visibleAt, lead_id, area || null, zone_name || null, already_package || null, package_name || null]
+       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL, area = COALESCE($6, area), zone_name = COALESCE($7, zone_name), already_package = COALESCE($8, already_package), package_name = COALESCE($9, package_name), name = COALESCE($10, name) WHERE id = $5`,
+      [newStatus, assignedTo, note || "", visibleAt, lead_id, area || null, zone_name || null, already_package || null, package_name || null, name || null]
     );
 
     await query(

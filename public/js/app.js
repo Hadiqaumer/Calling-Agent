@@ -564,6 +564,7 @@ function stopCooldownTimer() {
 async function submitStatus() {
   if (!currentLead) return;
   const status = document.querySelector("#statusSelect").value;
+  const name = document.querySelector("#leadNameInput")?.value.trim() || "";
   const note = document.querySelector("#noteInput").value.trim();
   const callbackAt = document.querySelector("#callbackAt").value;
   const area = document.querySelector("#zoneSelect").value;
@@ -572,10 +573,11 @@ async function submitStatus() {
   const packageName = document.querySelector("#packageNameSelect")?.value || "";
 
   try {
-    await API.attempts.create({ lead_id: currentLead.id, status, note, callback_at: callbackAt, area, zone_name: zoneName, already_package: alreadyPackage, package_name: packageName });
+    await API.attempts.create({ lead_id: currentLead.id, status, name, note, callback_at: callbackAt, area, zone_name: zoneName, already_package: alreadyPackage, package_name: packageName });
     stopCallTimer();
     currentLead = null;
     dncPopupShownForLeadId = null;
+    if (document.querySelector("#leadNameInput")) document.querySelector("#leadNameInput").value = "";
     document.querySelector("#noteInput").value = "";
     document.querySelector("#callbackAt").value = "";
     document.querySelector("#zoneSelect").value = "";
@@ -600,6 +602,7 @@ function renderAgentDesk() {
     document.querySelector("#leadLockStatus").className = "status-pill locked";
     document.querySelector("#numberDisplay").textContent = currentLead.revealed ? normalizePhoneDisplay(currentLead.phone) : maskPhone(currentLead.phone);
     document.querySelector("#leadMeta").textContent = `${currentLead.campaign_name || ""} ${currentLead.city ? "| " + currentLead.city : ""} | Attempts: ${currentLead.attempts}`;
+    if (document.querySelector("#leadNameInput")) document.querySelector("#leadNameInput").value = currentLead.name || "";
     let targetArea = currentLead.zone_name || currentLead.area || currentLead.city || "";
     let selectObj = document.querySelector("#zoneSelect");
     selectObj.value = targetArea;
@@ -621,6 +624,7 @@ function renderAgentDesk() {
     document.querySelector("#leadLockStatus").className = "status-pill neutral";
     document.querySelector("#numberDisplay").textContent = "Click Get Next Call";
     document.querySelector("#leadMeta").textContent = "";
+    if (document.querySelector("#leadNameInput")) document.querySelector("#leadNameInput").value = "";
     document.querySelector("#zoneSelect").value = "";
     document.querySelector("#alreadyPackageSelect").value = "";
     
@@ -814,6 +818,7 @@ async function loadLeads(page = 1) {
           <td>${escapeHtml(normalizePhoneDisplay(l.phone))}</td>
           <td>${escapeHtml(l.name || "—")}</td>
           <td>${escapeHtml(l.city || "—")}</td>
+          <td>${escapeHtml(l.zone_name || l.area || "—")}</td>
           <td>${escapeHtml(l.campaign_name || l.campaign_id || "—")}</td>
           <td><span class="status-pill converted">${escapeHtml(l.status)}</span></td>
           <td>${l.attempts}</td>
