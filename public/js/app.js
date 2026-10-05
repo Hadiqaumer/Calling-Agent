@@ -269,12 +269,7 @@ document.querySelector("#modalFooter").addEventListener("click", async e => {
           }
         }
         
-        const packageSelect = document.getElementById('alreadyPackageSelect');
-        if (packageSelect && res.package) {
-           const pLower = res.package.toLowerCase();
-           if (pLower.includes('etisalat') || pLower === 'fne') packageSelect.value = 'etisalat';
-           else if (pLower === 'inzone' || pLower === 'tawn') packageSelect.value = 'du';
-        }
+        // Auto-select package removed upon user request
       }
       
       closeModal();
@@ -1667,6 +1662,7 @@ async function populateLeadsAgentFilter() {
 function renderView() {
   const isSuperAdmin = currentUser?.role === "super_admin";
   if (activeView === "agentView") renderAgentDesk();
+  if (activeView === "submittedEnquiriesView") renderSubmittedEnquiries();
   if (activeView === "leadsView") {
     populateLeadsAgentFilter();
     const titleEl = document.querySelector("#leadsView .panel-header h3");
@@ -1745,12 +1741,157 @@ function initSocket() {
     // Jab koi interested submit kare — Enquiry page foran refresh
     if (data.status === "interested") {
       if (activeView === "leadsView") loadLeads(1);
+      
+      const isManager = ["super_admin", "manager", "team_leader"].includes(currentUser?.role);
+      if (isManager) {
+        showEnquiryPopup(data);
+      }
     }
   });
   socket.on("leads_imported", () => {
     if (activeView === "dataView") loadData(dataPage);
   });
 }
+
+function showEnquiryPopup(data) {
+  const popupId = `enq-popup-${data.leadId}`;
+  if (document.getElementById(popupId)) return;
+
+  let container = document.getElementById("enquiryNotificationContainer");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "enquiryNotificationContainer";
+    container.style.position = "fixed";
+    container.style.bottom = "20px";
+    container.style.right = "20px";
+    container.style.display = "flex";
+    container.style.flexDirection = "column";
+    container.style.gap = "15px";
+    container.style.zIndex = "9999";
+    container.style.maxHeight = "90vh";
+    container.style.overflowY = "auto";
+    container.style.padding = "10px";
+    document.body.appendChild(container);
+  }
+
+  const box = document.createElement("div");
+  box.id = popupId;
+  box.style.backgroundColor = "white";
+  box.style.padding = "20px";
+  box.style.borderRadius = "8px";
+  box.style.boxShadow = "0 4px 12px rgba(0,0,0,0.25)";
+  box.style.borderLeft = "5px solid #0f766e";
+  box.style.width = "320px";
+  box.style.textAlign = "left";
+  box.style.transition = "background-color 0.3s";
+  
+  box.innerHTML = `
+    <h3 style="margin:0 0 10px 0;color:#0f766e;font-size:18px;">New Enquiry!</h3>
+    <div style="font-size:14px; margin-bottom: 10px;">
+      <p style="margin:4px 0;"><strong>Agent:</strong> ${escapeHtml(data.agentName || "Unknown")}</p>
+      <p style="margin:4px 0;"><strong>Customer Name:</strong> ${escapeHtml(data.leadName || "-")}</p>
+      <p style="margin:4px 0;"><strong>Phone:</strong> ${escapeHtml(data.leadPhone || "-")}</p>
+      <p style="margin:4px 0;"><strong>Area:</strong> ${escapeHtml(data.area || "-")}</p>
+      <p style="margin:4px 0;"><strong>Package:</strong> ${escapeHtml(data.packageName || "-")}</p>
+    </div>
+    <p id="timer-${data.leadId}" style="color:#666; font-size:13px; margin-bottom: 10px; font-weight: 500;">Please acknowledge this enquiry.</p>
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <button id="btn-submit-${data.leadId}" class="btn-primary" style="width:100%; padding:8px; font-size: 14px; cursor:pointer;">Submit</button>
+      <button id="btn-pending-${data.leadId}" style="width:100%; padding:8px; font-size: 14px; cursor:pointer; background-color: #f59e0b; color: white; border: none; border-radius: 4px;">Pending</button>
+      <button id="btn-alreadysubmit-${data.leadId}" style="width:100%; padding:8px; font-size: 14px; cursor:pointer; background-color: #3b82f6; color: white; border: none; border-radius: 4px;">Already Submit</button>
+    </div>
+  `;
+
+  container.appendChild(box);
+
+  let seconds = 0;
+  const interval = setInterval(() => {
+    seconds++;
+    if (seconds >= 180) { // 3 minutes
+      box.style.backgroundColor = "#fee2e2";
+      box.style.borderLeftColor = "#dc2626";
+      box.querySelector("h3").style.color = "#dc2626";
+      const timerEl = box.querySelector(`#timer-${data.leadId}`);
+      if (timerEl) {
+        timerEl.textContent = "YOU ARE LATE!";
+        timerEl.style.color = "#dc2626";
+        timerEl.style.fontWeight = "bold";
+      }
+    }
+  }, 1000);
+
+  const handleAction = (action) => {
+    clearInterval(interval);
+    box.remove();
+    
+    // Save to local storage
+    const savedEnquiries = JSON.parse(localStorage.getItem('submittedEnquiries') || '[]');
+    savedEnquiries.unshift({
+      ...data,
+      actionTaken: action,
+      timestamp: new Date().toISOString()
+    });
+    localStorage.setItem('submittedEnquiries', JSON.stringify(savedEnquiries));
+    
+    if (activeView === 'submittedEnquiriesView') {
+      renderSubmittedEnquiries();
+    }
+  };
+
+  document.getElementById(`btn-submit-${data.leadId}`).addEventListener("click", () => {
+    handleAction("Submit");
+  });
+  
+  document.getElementById(`btn-pending-${data.leadId}`).addEventListener("click", () => {
+    handleAction("Pending");
+  });
+  
+  document.getElementById(`btn-alreadysubmit-${data.leadId}`).addEventListener("click", () => {
+    handleAction("Already Submit");
+  });
+}
+
+function renderSubmittedEnquiries() {
+  const tbody = document.getElementById("submittedEnquiriesTable");
+  if (!tbody) return;
+  const savedEnquiries = JSON.parse(localStorage.getItem('submittedEnquiries') || '[]');
+  
+  if (savedEnquiries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--muted)">No submitted enquiries yet</td></tr>`;
+    return;
+  }
+  
+  tbody.innerHTML = savedEnquiries.map(enq => {
+    const action = enq.actionTaken || "—";
+    let actionHtml = `<strong>${escapeHtml(action)}</strong>`;
+    if (action === "Submit") {
+      actionHtml = `<span style="background-color: #10b981; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; display: inline-block;">${escapeHtml(action)}</span>`;
+    } else if (action === "Pending") {
+      actionHtml = `<span style="background-color: #f59e0b; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; display: inline-block;">${escapeHtml(action)}</span>`;
+    } else if (action === "Already Submit") {
+      actionHtml = `<span style="background-color: #3b82f6; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; display: inline-block;">${escapeHtml(action)}</span>`;
+    }
+    
+    return `
+    <tr>
+      <td>${formatDate(enq.timestamp)}</td>
+      <td>${escapeHtml(normalizePhoneDisplay(enq.leadPhone))}</td>
+      <td>${escapeHtml(enq.leadName || "—")}</td>
+      <td>${escapeHtml(enq.area || "—")}</td>
+      <td>${escapeHtml(enq.packageName || "—")}</td>
+      <td>${escapeHtml(enq.agentName || "—")}</td>
+      <td>${actionHtml}</td>
+    </tr>
+  `}).join("");
+}
+
+document.getElementById('clearSubmittedEnquiriesBtn')?.addEventListener('click', () => {
+  if(confirm("Are you sure you want to clear the submitted enquiries list?")) {
+    localStorage.removeItem('submittedEnquiries');
+    renderSubmittedEnquiries();
+  }
+});
+
 
 // Manual copy block
 document.addEventListener("copy", (event) => {
@@ -1861,13 +2002,7 @@ function setupAreaSearch() {
           }
         }
         
-        // Auto-select package if possible
-        const packageSelect = document.getElementById('alreadyPackageSelect');
-        if (packageSelect && pkg) {
-           const pLower = pkg.toLowerCase();
-           if (pLower.includes('etisalat') || pLower === 'fne') packageSelect.value = 'etisalat';
-           else if (pLower === 'inzone' || pLower === 'tawn') packageSelect.value = 'du';
-        }
+        // Auto-select package removed upon user request
         
         searchResults.style.display = 'none';
       });

@@ -34,6 +34,7 @@
         <nav class="nav" id="mainNav">
           <button class="nav-button active" data-view="agentView" data-roles="super_admin,manager,team_leader,agent">Agent Desk</button>
           <button class="nav-button" data-view="leadsView" data-roles="super_admin,manager,team_leader,agent">Enquiry</button>
+          <button class="nav-button" data-view="submittedEnquiriesView" data-roles="super_admin,manager,team_leader">Submitted Enquiries</button>
           <button class="nav-button" data-view="dataView" data-roles="super_admin,manager,team_leader,agent,auditor">Data</button>
           <button class="nav-button" data-view="managerView" data-roles="super_admin,manager,team_leader">Manager</button>
           <button class="nav-button" data-view="reportsView" data-roles="super_admin,manager,team_leader,auditor">Reports</button>
@@ -216,6 +217,27 @@
               </table>
             </div>
             <div class="pagination" id="leadsPagination"></div>
+          </div>
+        </section>
+
+        <!-- SUBMITTED ENQUIRIES LIST -->
+        <section id="submittedEnquiriesView" class="view">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Manager Actions</p>
+                <h3>Submitted Enquiries</h3>
+              </div>
+              <button class="danger" id="clearSubmittedEnquiriesBtn" style="min-height:32px;padding:6px 12px;font-size:12px;">Clear All</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Time</th><th>Phone</th><th>Name</th><th>Area</th><th>Package</th><th>Agent</th><th>Action Taken</th></tr>
+                </thead>
+                <tbody id="submittedEnquiriesTable"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 

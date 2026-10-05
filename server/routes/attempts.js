@@ -122,7 +122,17 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
     );
 
     await logAudit(user.id, "status_submitted", lead_id, `Status: ${status}`, getClientIp(req), req.headers["user-agent"]);
-    emit(req.app.get("io"), "status_updated", { leadId: lead_id, userId: user.id, status, newStatus });
+    emit(req.app.get("io"), "status_updated", { 
+      leadId: lead_id, 
+      userId: user.id, 
+      agentName: user.name,
+      status, 
+      newStatus,
+      leadPhone: lead.phone,
+      leadName: name || lead.name || "",
+      area: area || lead.area || "",
+      packageName: package_name || lead.package_name || ""
+    });
 
     res.json({ success: true, newStatus });
   } catch (err) {
