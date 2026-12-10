@@ -59,6 +59,9 @@ app.use(helmet({
     }
   }
 }));
+// Parse API request bodies before any routes read req.body (login, JSON forms, etc.).
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(cors({
   origin: config.cors.origins.length ? config.cors.origins : false
 }));
@@ -232,7 +235,9 @@ async function start() {
   checkOverdueCallbacks();
   cron.schedule("* * * * *", checkOverdueCallbacks);
 
-  server.listen(config.port, '0.0.0.0', () => {
+  // Let Node bind dual-stack when IPv6 is available so localhost (::1) and
+  // IPv4 clients/tunnel agents can both reach the app.
+  server.listen(config.port, () => {
     console.log(`LeadGuard Server running at http${config.https.enabled ? 's' : ''}://localhost:${config.port}/`);
     console.log(`Health check: http://localhost:${config.port}/health`);
   });

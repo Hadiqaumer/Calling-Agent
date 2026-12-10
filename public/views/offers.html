@@ -4,6 +4,7 @@
       <div>
         <p class="eyebrow">Area-based catalog</p>
         <h3>Location Offers</h3>
+        <p class="offers-page-subtitle">Manage locations, packages, discounts and the offers that connect them.</p>
       </div>
       <div class="panel-actions">
         <div class="dropdown" id="feedMenuDropdown">
@@ -93,11 +94,41 @@
     <div class="tab-panels">
       <!-- Offers Tab -->
       <div role="tabpanel" id="tabpanel-offers" class="tab-panel active" aria-labelledby="tab-offers">
+        <section class="offer-builder panel" aria-labelledby="offerBuilderTitle">
+          <div class="offer-builder-heading">
+            <div>
+              <p class="eyebrow">Create and assign</p>
+              <h3 id="offerBuilderTitle">Build a location offer</h3>
+              <p class="result-text">Choose a saved location or zone, then attach a package and optional discount.</p>
+            </div>
+            <button type="button" class="btn-primary btnOpenLinkOfferModal offer-builder-start">Create location offer</button>
+          </div>
+          <ol class="offer-builder-steps" aria-label="Offer setup steps">
+            <li><span>1</span><div><strong>Location &amp; zone</strong><small>Choose a building or cover a whole zone</small></div></li>
+            <li><span>2</span><div><strong>Package</strong><small>Select an existing service package</small></div></li>
+            <li><span>3</span><div><strong>Offer &amp; discount</strong><small>Set price, discount and validity</small></div></li>
+          </ol>
+          <div class="offer-catalog-shortcuts">
+            <div class="offer-catalog-shortcut">
+              <div><strong>Locations &amp; zones</strong><small>Buildings, areas and coverage</small></div>
+              <div class="offer-shortcut-actions"><button type="button" class="secondary btnOpenLocationModal">Add manually</button><button type="button" class="secondary offerImportShortcut">Upload file</button></div>
+            </div>
+            <div class="offer-catalog-shortcut">
+              <div><strong>Packages</strong><small>Plans, codes and prices</small></div>
+              <div class="offer-shortcut-actions"><button type="button" class="secondary btnOpenPackageModal">Add manually</button><button type="button" class="secondary offerImportShortcut">Upload file</button></div>
+            </div>
+            <div class="offer-catalog-shortcut">
+              <div><strong>Discounts</strong><small>Promotions and validity</small></div>
+              <div class="offer-shortcut-actions"><button type="button" class="secondary btnOpenDiscountModal">Add manually</button><button type="button" class="secondary offerImportShortcut">Upload file</button></div>
+            </div>
+          </div>
+        </section>
+
         <section id="allFeedsPanel" class="panel" style="margin-bottom:16px;">
           <div class="panel-header">
             <div>
-              <p class="eyebrow">Location + Offer + Package + Discount</p>
-              <h3>All Feeds</h3>
+              <p class="eyebrow">Saved relationships</p>
+              <h3>Location offers</h3>
             </div>
             <span id="allFeedsStatus" class="result-text" role="status" aria-live="polite">Loading feeds...</span>
           </div>
@@ -122,7 +153,9 @@
             </label>
           </div>
         </section>
-        <div class="offer-search-area">
+        <details class="offer-advanced-manager">
+          <summary>Manage individual offers by location</summary>
+          <div class="offer-search-area">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
             <button type="button" class="btn-primary btnOpenLinkOfferModal">Link Location + Package + Discount = Location Offer</button>
           </div>
@@ -142,7 +175,7 @@
           <div id="offerLocationResults" class="offer-location-results" style="display:none;"></div>
           <div id="offerBulkSelection" class="result-text" role="status" style="display:none;"></div>
           <div id="offerSelectedLocation" class="result-text" role="status">No location selected.</div>
-        </div>
+          </div>
 
         <section id="offerEditorPanel" class="panel" style="display:none; margin-top: 16px;">
           <div class="panel-header">
@@ -203,6 +236,7 @@
           </div>
           <div id="offerList" class="table-wrap"></div>
         </section>
+        </details>
       </div>
 
       <!-- Catalog Tab -->

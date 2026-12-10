@@ -1,7 +1,7 @@
 const VIEW_REGISTRY = {
   agentDashboardView: { html: "/views/agent-dashboard.html?v=2", script: "/js/modules/agent-dashboard.js?v=2" },
   agentView: { html: "/views/agent-desk.html?v=25", script: "/js/modules/agent-desk.js?v=27" },
-  offersView: { html: "/views/offers.html?v=10", script: "/js/modules/offers.js?v=11" },
+  offersView: { html: "/views/offers.html?v=11", script: "/js/modules/offers.js?v=12" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
   leadsView: { html: "/views/enquiry.html?v=6", script: "/js/modules/enquiry.js?v=6" },
   submittedEnquiriesView: { html: "/views/submitted-enquiries.html?v=6", script: "/js/modules/submitted-enquiries.js?v=6" },
@@ -61,7 +61,7 @@ async function ensureViewLoaded(viewId) {
     wrapper.innerHTML = html.trim();
     const section = wrapper.firstElementChild;
     section.classList.toggle("active", viewId === activeView);
-    container.appendChild(section);
+    while (wrapper.firstChild) container.appendChild(wrapper.firstChild);
 
     await loadScriptOnce(def.script);
     const ctrl = window.ViewControllers[viewId];

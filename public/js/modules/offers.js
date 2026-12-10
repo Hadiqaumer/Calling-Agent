@@ -798,6 +798,13 @@ window.ViewControllers.offersView = {
     this.initHeaderDropdowns();
     this.initAddCategoryButton();
 
+    document.querySelectorAll("#offersView .offerImportShortcut").forEach(button => {
+      button.addEventListener("click", () => {
+        activateOfferTab("imports");
+        window.setTimeout(() => document.querySelector("#offerImportFile")?.click(), 0);
+      });
+    });
+
     const search = document.querySelector("#offerLocationSearch");
     const results = document.querySelector("#offerLocationResults");
 
@@ -1231,6 +1238,8 @@ window.ViewControllers.offersView = {
       if (editButton) {
         const row = feedsRows[Number(editButton.dataset.feedEditIndex)];
         if (!row) return;
+        const advancedManager = document.querySelector("#offerAdvancedManager");
+        if (advancedManager) advancedManager.open = true;
         selectedOfferLocation = {
           id: row.location_id || null,
           building: row.building,
