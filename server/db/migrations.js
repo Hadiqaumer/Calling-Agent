@@ -579,6 +579,122 @@ const migrations = [
       WHERE lo.location_id IS NOT NULL AND lo.package_id IS NOT NULL
       ON CONFLICT DO NOTHING;`
   },
+  {
+    id: 46,
+    name: "location_offer_integrity",
+    // Single source of truth for location <-> package <-> offer/discount links.
+    // 1) offers always point to a real location (location_id), and the legacy text
+    //    columns (building, zone_name, location_category, location_key) are derived
+    //    from `locations`, so they can never go stale.
+    // 2) a discount can only be attached to a (location, package) pair that exists.
+    // 3) location_offers_effective: offer price wins, otherwise the package price.
+    sql: `
+      CREATE OR REPLACE FUNCTION lg_norm(v TEXT) RETURNS TEXT AS $fn$
+        SELECT LOWER(REGEXP_REPLACE(COALESCE(v, ''), '^\\s+|\\s+$', '', 'g'))
+      $fn$ LANGUAGE sql IMMUTABLE;
+
+      CREATE OR REPLACE FUNCTION lg_location_key(b TEXT, z TEXT, c TEXT) RETURNS TEXT AS $fn$
+        SELECT '[' || to_json(lg_norm(b))::text || ',' || to_json(lg_norm(z))::text || ',' || to_json(lg_norm(c))::text || ']'
+      $fn$ LANGUAGE sql IMMUTABLE;
+
+      -- Backfill: link text-only offers to a location when the match is unique.
+      UPDATE location_offers lo
+         SET location_id = m.loc_id
+        FROM (
+          SELECT o.id AS offer_id, MIN(l.id::text)::uuid AS loc_id, COUNT(*) AS n
+            FROM location_offers o
+            JOIN locations l
+              ON lg_norm(l.building) = lg_norm(o.building)
+             AND lg_norm(l.zone_name) = lg_norm(o.zone_name)
+             AND lg_norm(l.package) = lg_norm(o.location_category)
+           WHERE o.location_id IS NULL AND lg_norm(o.building) <> ''
+           GROUP BY o.id
+        ) m
+       WHERE m.offer_id = lo.id AND m.n = 1;
+
+      CREATE OR REPLACE FUNCTION lg_sync_offer_location() RETURNS trigger AS $fn$
+      DECLARE
+        v_ids UUID[];
+        v_loc RECORD;
+      BEGIN
+        IF NEW.location_id IS NULL AND lg_norm(NEW.building) <> '' THEN
+          SELECT ARRAY_AGG(id) INTO v_ids FROM locations
+           WHERE lg_norm(building) = lg_norm(NEW.building)
+             AND lg_norm(zone_name) = lg_norm(NEW.zone_name)
+             AND lg_norm(package) = lg_norm(NEW.location_category);
+          IF v_ids IS NOT NULL AND ARRAY_LENGTH(v_ids, 1) = 1 THEN
+            NEW.location_id := v_ids[1];
+          END IF;
+        END IF;
+
+        IF NEW.location_id IS NOT NULL THEN
+          SELECT building, zone_name, package INTO v_loc FROM locations WHERE id = NEW.location_id;
+          IF FOUND THEN
+            NEW.building := COALESCE(v_loc.building, '');
+            NEW.zone_name := COALESCE(v_loc.zone_name, '');
+            NEW.location_category := COALESCE(v_loc.package, '');
+            NEW.location_key := lg_location_key(NEW.building, NEW.zone_name, NEW.location_category);
+          END IF;
+        END IF;
+        RETURN NEW;
+      END
+      $fn$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_location_offers_sync ON location_offers;
+      CREATE TRIGGER trg_location_offers_sync
+        BEFORE INSERT OR UPDATE OF location_id, building, zone_name, location_category ON location_offers
+        FOR EACH ROW EXECUTE FUNCTION lg_sync_offer_location();
+
+      -- Normalise already-linked legacy offers through the trigger. A row whose
+      -- normalised key would collide with another offer is skipped, never fatal.
+      DO $do$
+      DECLARE r RECORD;
+      BEGIN
+        FOR r IN SELECT id FROM location_offers WHERE location_id IS NOT NULL LOOP
+          BEGIN
+            UPDATE location_offers SET location_id = location_id WHERE id = r.id;
+          EXCEPTION WHEN unique_violation THEN
+            RAISE NOTICE 'offer % skipped: normalised key already exists', r.id;
+          END;
+        END LOOP;
+      END
+      $do$;
+
+      -- When a location is renamed/edited, refresh every offer attached to it.
+      CREATE OR REPLACE FUNCTION lg_propagate_location_change() RETURNS trigger AS $fn$
+      BEGIN
+        IF NEW.building IS DISTINCT FROM OLD.building
+           OR NEW.zone_name IS DISTINCT FROM OLD.zone_name
+           OR NEW.package IS DISTINCT FROM OLD.package THEN
+          UPDATE location_offers SET location_id = NEW.id WHERE location_id = NEW.id;
+        END IF;
+        RETURN NEW;
+      END
+      $fn$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_locations_propagate ON locations;
+      CREATE TRIGGER trg_locations_propagate
+        AFTER UPDATE OF building, zone_name, package ON locations
+        FOR EACH ROW EXECUTE FUNCTION lg_propagate_location_change();
+
+      -- A discount may only exist for a (location, package) pair that exists.
+      INSERT INTO location_packages (location_id, package_id)
+      SELECT DISTINCT location_id, package_id FROM location_package_discounts
+      ON CONFLICT DO NOTHING;
+      ALTER TABLE location_package_discounts
+        DROP CONSTRAINT IF EXISTS fk_lpd_location_package;
+      ALTER TABLE location_package_discounts
+        ADD CONSTRAINT fk_lpd_location_package
+        FOREIGN KEY (location_id, package_id)
+        REFERENCES location_packages(location_id, package_id) ON DELETE CASCADE;
+
+      -- One place to read the final price: offer price overrides package price.
+      CREATE OR REPLACE VIEW location_offers_effective AS
+      SELECT lo.*, p.package_name, p.price AS package_price,
+             COALESCE(lo.price, p.price) AS effective_price
+        FROM location_offers lo
+        LEFT JOIN catalog_packages p ON p.id = lo.package_id;`
+  },
 ];
 
 async function runMigrations() {

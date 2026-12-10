@@ -1,11 +1,20 @@
 require("dotenv").config();
 
+const env = process.env.NODE_ENV || "development";
+const isProd = env === "production";
+
+// Never run production with a guessable JWT secret.
+if (isProd && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+  throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production.");
+}
+
 module.exports = {
-  env: process.env.NODE_ENV || "development",
+  env,
   port: parseInt(process.env.PORT) || 8765,
   db: process.env.DATABASE_URL ? {
     connectionString: process.env.DATABASE_URL,
-    ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false
+    // Set DB_SSL_REJECT_UNAUTHORIZED=true once your provider's CA is trusted.
+    ssl: isProd ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === "true" } : false
   } : {
     host: process.env.DB_HOST || "localhost",
     port: parseInt(process.env.DB_PORT) || 5432,
@@ -14,7 +23,7 @@ module.exports = {
     password: process.env.DB_PASSWORD || "postgres"
   },
   jwt: {
-    secret: process.env.JWT_SECRET || "change-me-in-production",
+    secret: process.env.JWT_SECRET || "dev-only-insecure-secret-do-not-use-in-production",
     expiresIn: "8h"
   },
   bcrypt: {
@@ -28,6 +37,10 @@ module.exports = {
     issuer: process.env.TOTP_ISSUER || "LeadGuard",
     service: process.env.TOTP_SERVICE || "CallCenter"
   },
+  cors: {
+    // Comma-separated list of allowed origins. Empty = same-origin only.
+    origins: process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(",").map(s => s.trim()).filter(Boolean) : []
+  },
   ips: {
     allowed: process.env.ALLOWED_IPS ? process.env.ALLOWED_IPS.split(",").map(s => s.trim()) : []
   },
@@ -38,7 +51,7 @@ module.exports = {
   },
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-    max: parseInt(process.env.RATE_LIMIT_MAX) || 10000
+    max: parseInt(process.env.RATE_LIMIT_MAX) || 300
   },
   backup: {
     enabled: process.env.BACKUP_ENABLED === "true",
@@ -54,7 +67,7 @@ module.exports = {
     smtpPass: process.env.SMTP_PASS || "",
     fromName: process.env.EMAIL_FROM_NAME || "LeadGuard Reports",
     fromAddress: process.env.EMAIL_FROM_ADDRESS || process.env.SMTP_USER || "noreply@leadguard.com",
-    ownerEmail: process.env.OWNER_EMAIL || "lalainfatima523@gmail.com",
+    ownerEmail: process.env.OWNER_EMAIL || "",
     eodCron: process.env.EMAIL_EOD_CRON || "55 18 * * *",
     timezone: process.env.EMAIL_TIMEZONE || process.env.TZ || "Asia/Karachi"
   }

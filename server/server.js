@@ -51,20 +51,17 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "cdn.socket.io", "cdn.jsdelivr.net", "https://unpkg.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      scriptSrc: ["'self'", "cdn.socket.io", "cdn.jsdelivr.net", "https://unpkg.com"],
+      scriptSrcAttr: ["'none'"],      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
       imgSrc: ["'self'", "data:", "blob:", "https://api.maptiler.com"],
       connectSrc: ["'self'", "ws:", "wss:", "https://api.maptiler.com"],
       upgradeInsecureRequests: null
     }
   }
 }));
-app.use(cors());
-app.use(express.json({ limit: "10mb" }));
-if (config.env !== "production") {
-  app.use(morgan("dev"));
-}
-
+app.use(cors({
+  origin: config.cors.origins.length ? config.cors.origins : false
+}));
 // Lightweight gzip compression for JSON responses >= 1KB
 app.use((req, res, next) => {
   const origJson = res.json.bind(res);
@@ -90,9 +87,9 @@ function getRateLimitKey(req) {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith("Bearer ")) {
     try {
-      const payload = JSON.parse(Buffer.from(auth.split(".")[1], "base64").toString());
-      if (payload && payload.userId) return `user-${payload.userId}`;
-    } catch {}
+      // Verify the signature: an unsigned/forged token must not pick its own bucket.
+      // Verify the signature: an unsigned/forged token must not pick its own bucket.
+      const payload = jwt.verify(auth.slice(7), config.jwt.secret);    } catch {}
   }
   return req.ip;
 }
@@ -190,8 +187,8 @@ async function start() {
     server = http.createServer(app);
   }
 
-  const io = new Server(server, { cors: { origin: "*" } });
-  app.set("io", io);
+  const io = new Server(server, { cors: { origin: config.cors.origins.length ? config.cors.origins : false } });
+    app.set("io", io);
 
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;

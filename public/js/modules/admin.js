@@ -217,7 +217,7 @@ window.ViewControllers.adminView = {
         openModal("Edit User", `
           <label class="field"><span>Name</span><input id="editName" value="${escapeHtml(data.name)}"></label>
           <label class="field"><span>Email</span><input id="editEmail" value="${escapeHtml(data.email)}"></label>
-          <label class="field"><span>Password</span><div style="position:relative;"><input id="editPassword" type="password" value="••••••••" autocomplete="new-password" style="padding-right:42px;" onfocus="if(this.value==='••••••••')this.value=''" onblur="if(this.value==='')this.value='••••••••'"><button type="button" id="toggleEditPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
+          <label class="field"><span>Password</span><div style="position:relative;"><input id="editPassword" type="password" value="••••••••" autocomplete="new-password" style="padding-right:42px;"><button type="button" id="toggleEditPass" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#f0f0f0;border:1px solid #ccc;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;min-height:auto;z-index:2;">${EYE_OPEN}</button></div></label>
           <label class="field"><span>Role</span>
             <select id="editRole">
               <option value="super_admin" ${data.role === "super_admin" ? "selected" : ""}>Super Admin</option>
@@ -234,6 +234,10 @@ window.ViewControllers.adminView = {
           <label class="toggle"><input id="editActive" type="checkbox" ${data.active ? "checked" : ""}><span>Active</span></label>
         `, `<button class="primary" data-action="saveUser" data-id="${data.id}">Save</button>`);
         togglePasswordVisibility("#editPassword", "#toggleEditPass");
+        // Placeholder-style masking (was inline onfocus/onblur, which CSP now blocks).
+        const editPass = document.querySelector("#editPassword");
+        editPass?.addEventListener("focus", () => { if (editPass.value === "••••••••") editPass.value = ""; });
+        editPass?.addEventListener("blur", () => { if (editPass.value === "") editPass.value = "••••••••"; });
       }
 
       if (btn.dataset.userDelete) {

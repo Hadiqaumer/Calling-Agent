@@ -13,7 +13,7 @@ const VIEW_REGISTRY = {
   reportsView: { html: "/views/reports.html?v=6", script: "/js/modules/reports.js?v=6" },
   settingsView: { html: "/views/agent-settings.html?v=1", script: "/js/modules/agent-settings.js?v=1" },
   securityView: { html: "/views/security.html?v=6", script: "/js/modules/security.js?v=6" },
-  adminView: { html: "/views/admin.html?v=6", script: "/js/modules/admin.js?v=7" }
+  adminView: { html: "/views/admin.html?v=6", script: "/js/modules/admin.js?v=8" }
 };
 
 const loadedScripts = new Map();

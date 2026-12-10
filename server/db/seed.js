@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { query } = require("./postgres");
 const config = require("../config");
@@ -21,6 +22,10 @@ async function seed() {
     );
     defaultBranchId = branchRes.rows[0].id;
     console.log("Seeded default branch.");
+  } else {
+    // Branch already exists: use the first one so seeded users are not left without a branch.
+    const { rows: existing } = await query("SELECT id FROM branches ORDER BY created_at NULLS LAST, id LIMIT 1");
+    defaultBranchId = existing[0]?.id || null;
   }
 
   // Seed users if missing
@@ -38,7 +43,16 @@ async function seed() {
       { name: "Compliance Auditor", email: "auditor@leadguard.com", role: "auditor", password: "auditor123" }
     ];
 
+    // In production never use well-known passwords: generate a random one per
+    // account and print it ONCE in the server log. Change them after first login.
+    const isProd = config.env === "production";
+    const generated = [];
+
     for (const u of defaultUsers) {
+      if (isProd) {
+        u.password = crypto.randomBytes(9).toString("base64url");
+        generated.push(`${u.email}  ${u.password}`);
+      }
       const hash = await bcrypt.hash(u.password, config.bcrypt.rounds);
       await query(
         "INSERT INTO users (name, email, password_hash, role, branch_id) VALUES ($1, $2, $3, $4, $5)",
@@ -46,6 +60,12 @@ async function seed() {
       );
     }
     console.log("Seeded default users.");
+
+    if (isProd) {
+      console.log("=== INITIAL PASSWORDS (shown once, change after first login) ===");
+      generated.forEach(l => console.log(l));
+      console.log("================================================================");
+    }
   }
 
   // Seed campaign + leads if missing
