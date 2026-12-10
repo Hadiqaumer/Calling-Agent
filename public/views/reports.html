@@ -1,0 +1,95 @@
+<section id="reportsView" class="view">
+  <!-- MY REPORT (Individual Agent Report) - Visible to ALL -->
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Individual</p>
+        <h3 id="myReportTitle">My Report</h3>
+      </div>
+      <div class="button-row">
+        <input type="date" id="myReportDate">
+        <select id="reportBranchSelect" style="display:none;">
+          <option value="">All Branches</option>
+        </select>
+        <select id="myReportAgentSelect" style="display:none;">
+          <option value="">Select Agent</option>
+        </select>
+        <button class="primary" id="loadMyReportBtn">Load</button>
+        <button id="downloadMyReportBtn" style="display:none;">Download CSV</button>
+      </div>
+    </div>
+    <div id="myReportSummary" style="margin-bottom:12px;"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Agent Name</th>
+            <th>Total Dialed</th>
+            <th>Connected</th>
+            <th>Converted</th>
+            <th>Not Answered</th>
+            <th>Busy</th>
+            <th>Wrong Number</th>
+            <th>DNC</th>
+            <th>Enquiry</th>
+            <th>Late</th>
+            <th>Avg Time</th>
+            <th>Etisalat</th>
+            <th>Du</th>
+            <th>Inzone</th>
+            <th>Tawn</th>
+            <th>FNE</th>
+          </tr>
+        </thead>
+        <tbody id="myReportTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- DAILY SHEET (Owner Report) - Manager/Admin only -->
+  <section class="panel" id="dailySheetPanel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Owner Sheet</p>
+        <h3>Daily Sheet</h3>
+      </div>
+      <div class="button-row">
+        <input type="date" id="dailySheetDate">
+        <button class="primary" id="loadDailySheetBtn">Load</button>
+        <button id="downloadDailySheetBtn" style="display:none;">Download CSV</button>
+      </div>
+    </div>
+    <div id="dailySheetSummary" style="margin-bottom:12px;"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th><th>Etisalat</th><th>Du</th><th>Inzone</th><th>Tawn</th><th>FNE</th></tr>
+        </thead>
+        <tbody id="dailySheetTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- DNCR REPORT - Manager/Admin only -->
+  <section class="panel" id="dncrPanel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Compliance</p>
+        <h3>DNCR Report</h3>
+      </div>
+      <div class="button-row">
+        <input type="date" id="dncrDate">
+        <button class="primary" id="loadDncrBtn">Load</button>
+        <button id="downloadDncrBtn" style="display:none;">Download CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Phone</th><th>Area/Zone</th><th>Agent</th><th>Date</th><th>Campaign</th><th>Note</th></tr>
+        </thead>
+        <tbody id="dncrTable"></tbody>
+      </table>
+    </div>
+  </section>
+</section>

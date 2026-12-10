@@ -249,7 +249,336 @@ const migrations = [
     id: 24,
     name: "add_package_name_to_leads",
     sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS package_name VARCHAR(255);`
-  }
+  },
+  {
+    id: 25,
+    name: "create_submitted_enquiries_table",
+    sql: `CREATE TABLE IF NOT EXISTS submitted_enquiries (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      lead_id UUID REFERENCES leads(id) ON DELETE SET NULL,
+      agent_name VARCHAR(255),
+      lead_name VARCHAR(255),
+      lead_phone VARCHAR(100),
+      area VARCHAR(255),
+      package_name VARCHAR(255),
+      action_taken VARCHAR(100),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 26,
+    name: "track_overdue_callback_notifications",
+    sql: `CREATE TABLE IF NOT EXISTS callback_overdue_notifications (
+      attempt_id UUID PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`
+  },
+  {
+    id: 27,
+    name: "add_performance_indexes",
+    sql: `CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads(phone);
+      CREATE INDEX IF NOT EXISTS idx_leads_updated_at ON leads(updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_leads_status_visible ON leads(status, visible_at);
+      CREATE INDEX IF NOT EXISTS idx_attempts_lead_created ON attempts(lead_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_attempts_status ON attempts(status);`
+  },
+  {
+    id: 28,
+    name: "add_hr_role",
+    sql: `ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check
+        CHECK(role IN ('super_admin','manager','team_leader','agent','auditor','hr'));`
+  },
+  {
+    id: 29,
+    name: "create_location_offer_catalog",
+    sql: `CREATE TABLE IF NOT EXISTS location_offers (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        location_key TEXT NOT NULL,
+        building VARCHAR(255) NOT NULL,
+        zone_name VARCHAR(255) NOT NULL DEFAULT '',
+        location_category VARCHAR(50) NOT NULL DEFAULT '',
+        offer_name VARCHAR(255) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        price NUMERIC(10, 2),
+        discount_details VARCHAR(255) NOT NULL DEFAULT '',
+        valid_from DATE,
+        valid_to DATE,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        CHECK (price IS NULL OR price >= 0),
+        CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_location_offers_area_name
+        ON location_offers(location_key, LOWER(offer_name));
+      CREATE INDEX IF NOT EXISTS idx_location_offers_active
+        ON location_offers(location_key, active);
+      ALTER TABLE leads ADD COLUMN IF NOT EXISTS location_category VARCHAR(50);
+      ALTER TABLE leads ADD COLUMN IF NOT EXISTS offer_id UUID
+        REFERENCES location_offers(id) ON DELETE SET NULL;`
+  },
+  {
+    id: 30,
+    name: "create_agent_pauses",
+    sql: `CREATE TABLE IF NOT EXISTS agent_pauses (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        reason VARCHAR(50) NOT NULL
+          CHECK (reason IN ('break','meal','prayer','meeting','technical_issue','personal','other')),
+        reason_detail VARCHAR(500),
+        paused_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resumed_at TIMESTAMP
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_pauses_one_active
+        ON agent_pauses(user_id) WHERE resumed_at IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_agent_pauses_started
+        ON agent_pauses(paused_at DESC);`
+  },
+  {
+    id: 31,
+    name: "create_personal_notes",
+    sql: `CREATE TABLE IF NOT EXISTS personal_notes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content TEXT NOT NULL CHECK (char_length(BTRIM(content)) BETWEEN 1 AND 5000),
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_personal_notes_user_created
+      ON personal_notes(user_id, created_at DESC);`
+  },
+  {
+    id: 32,
+    name: "add_email_to_leads",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS email VARCHAR(254);`
+  },
+  {
+    id: 33,
+    name: "create_personal_reminders",
+    sql: `CREATE TABLE IF NOT EXISTS personal_reminders (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title VARCHAR(200) NOT NULL CHECK (char_length(BTRIM(title)) BETWEEN 1 AND 200),
+      description TEXT NOT NULL DEFAULT '',
+      remind_at TIMESTAMPTZ NOT NULL,
+      next_popup_at TIMESTAMPTZ NOT NULL,
+      done_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_personal_reminders_due
+      ON personal_reminders(user_id, next_popup_at) WHERE done_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_personal_reminders_user_schedule
+      ON personal_reminders(user_id, remind_at DESC);`
+  },
+  {
+    id: 34,
+    name: "create_lead_documents",
+    sql: `CREATE TABLE IF NOT EXISTS lead_documents (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      uploaded_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      original_name VARCHAR(255) NOT NULL,
+      content_type VARCHAR(255) NOT NULL DEFAULT 'application/octet-stream',
+      file_size BIGINT NOT NULL CHECK (file_size >= 0),
+      file_data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_documents_lead_created
+      ON lead_documents(lead_id, created_at DESC);`
+  },
+  {
+    id: 35,
+    name: "add_interest_tags_and_offer_history",
+    sql: `ALTER TABLE leads ADD COLUMN IF NOT EXISTS interest_tag VARCHAR(40);
+    ALTER TABLE attempts ADD COLUMN IF NOT EXISTS interest_tag VARCHAR(40);
+    ALTER TABLE attempts ADD COLUMN IF NOT EXISTS offer_name VARCHAR(255);
+    ALTER TABLE attempts ADD COLUMN IF NOT EXISTS offer_price NUMERIC(10, 2);
+    ALTER TABLE attempts ADD COLUMN IF NOT EXISTS offer_discount VARCHAR(255);
+    CREATE INDEX IF NOT EXISTS idx_leads_interest_tag ON leads(interest_tag);`
+  },
+  {
+    id: 36,
+    name: "create_lead_access_requests",
+    sql: `CREATE TABLE IF NOT EXISTS lead_access_requests (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      current_owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'denied')),
+      reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TIMESTAMPTZ,
+      decision_note TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_lead_access_requests_one_pending
+      ON lead_access_requests(lead_id) WHERE status = 'pending';
+    CREATE INDEX IF NOT EXISTS idx_lead_access_requests_pending_created
+      ON lead_access_requests(created_at DESC) WHERE status = 'pending';`
+  },
+  {
+    id: 37,
+    name: "preserve_user_deletion_with_lead_access_requests",
+    sql: `ALTER TABLE lead_access_requests
+      ALTER COLUMN current_owner_id DROP NOT NULL;`
+  },
+  {
+    id: 38,
+    name: "extend_lead_access_requests_for_duplicates",
+    sql: `ALTER TABLE lead_access_requests
+      ADD COLUMN IF NOT EXISTS duplicate_lead_id UUID REFERENCES leads(id) ON DELETE CASCADE;
+    ALTER TABLE lead_access_requests
+      ADD COLUMN IF NOT EXISTS permission_used_at TIMESTAMPTZ;
+    ALTER TABLE lead_access_requests
+      ALTER COLUMN current_owner_id DROP NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_lead_access_duplicate_pending
+      ON lead_access_requests(duplicate_lead_id, created_at DESC)
+      WHERE status = 'pending';`
+  },
+  {
+    id: 39,
+    name: "create_user_preferences",
+    sql: `CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    theme VARCHAR(10) NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+    notification_sound BOOLEAN NOT NULL DEFAULT false,
+    dashboard_landing VARCHAR(20) NOT NULL DEFAULT 'dashboard'
+      CHECK (dashboard_landing IN ('dashboard', 'agentDesk')),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );`
+  },
+  {
+    id: 40,
+    name: "index_normalized_location_import_keys",
+    sql: `CREATE INDEX IF NOT EXISTS idx_locations_import_normalized_key
+      ON locations (
+        LOWER(BTRIM(COALESCE(building, ''))),
+        LOWER(BTRIM(COALESCE(zone_name, ''))),
+        LOWER(BTRIM(COALESCE(package, '')))
+      );`
+  },
+  {
+    id: 41,
+    name: "extend_location_catalog_metadata",
+    sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS emirate VARCHAR(100);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS zone_id VARCHAR(50);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS taawun_project_code VARCHAR(100);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS taawun_project_name VARCHAR(255);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS zone_type VARCHAR(100);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS sub_zone VARCHAR(255);
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS pis_area VARCHAR(255);
+      CREATE INDEX IF NOT EXISTS idx_locations_emirate ON locations(emirate);
+      CREATE INDEX IF NOT EXISTS idx_locations_zone_id ON locations(zone_id);`
+  },
+  {
+    id: 42,
+    name: "create_package_discount_catalogs",
+    sql: `CREATE TABLE IF NOT EXISTS catalog_packages (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        package_code VARCHAR(100),
+        package_name VARCHAR(255) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        price NUMERIC(10, 2),
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (price IS NULL OR price >= 0)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_packages_code
+        ON catalog_packages(LOWER(BTRIM(package_code)))
+        WHERE package_code IS NOT NULL AND BTRIM(package_code) <> '';
+      CREATE INDEX IF NOT EXISTS idx_catalog_packages_name
+        ON catalog_packages(LOWER(BTRIM(package_name)));
+      CREATE TABLE IF NOT EXISTS catalog_discounts (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        discount_code VARCHAR(100),
+        discount_name VARCHAR(255) NOT NULL,
+        discount_details VARCHAR(255) NOT NULL DEFAULT '',
+        valid_from DATE,
+        valid_to DATE,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_discounts_code
+        ON catalog_discounts(LOWER(BTRIM(discount_code)))
+        WHERE discount_code IS NOT NULL AND BTRIM(discount_code) <> '';
+      CREATE INDEX IF NOT EXISTS idx_catalog_discounts_name
+        ON catalog_discounts(LOWER(BTRIM(discount_name)));
+      CREATE TABLE IF NOT EXISTS package_discount_links (
+        package_id UUID NOT NULL REFERENCES catalog_packages(id) ON DELETE CASCADE,
+        discount_id UUID NOT NULL REFERENCES catalog_discounts(id) ON DELETE CASCADE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (package_id, discount_id)
+      );
+      ALTER TABLE location_offers
+        ADD COLUMN IF NOT EXISTS location_id UUID REFERENCES locations(id) ON DELETE SET NULL;
+      ALTER TABLE location_offers
+        ADD COLUMN IF NOT EXISTS package_id UUID REFERENCES catalog_packages(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_location_offers_location_id ON location_offers(location_id);
+      CREATE INDEX IF NOT EXISTS idx_location_offers_package_id ON location_offers(package_id);
+      CREATE TABLE IF NOT EXISTS location_offer_discounts (
+        offer_id UUID NOT NULL REFERENCES location_offers(id) ON DELETE CASCADE,
+        discount_id UUID NOT NULL REFERENCES catalog_discounts(id) ON DELETE CASCADE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (offer_id, discount_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_location_offer_discounts_discount
+        ON location_offer_discounts(discount_id);`
+  },
+  {
+    id: 43,
+    name: "add_indexes_for_offer_packages_performance",
+    sql: `CREATE INDEX IF NOT EXISTS idx_locations_building_zone_category ON locations(building, zone_name, package);
+          CREATE INDEX IF NOT EXISTS idx_location_offers_building_zone_category ON location_offers(building, zone_name, location_category);
+          CREATE INDEX IF NOT EXISTS idx_location_offers_building ON location_offers(building);`
+  },
+  {
+    id: 44,
+    name: "create_feed_categories_table",
+    sql: `CREATE TABLE IF NOT EXISTS feed_categories (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name VARCHAR(255) NOT NULL UNIQUE,
+      description TEXT,
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_feed_categories_name ON feed_categories(name);
+    CREATE INDEX IF NOT EXISTS idx_feed_categories_created_by ON feed_categories(created_by);`
+  },
+  {
+    id: 45,
+    name: "create_location_package_availability_and_discount_links",
+    sql: `CREATE TABLE IF NOT EXISTS location_packages (
+        location_id UUID NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+        package_id UUID NOT NULL REFERENCES catalog_packages(id) ON DELETE CASCADE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (location_id, package_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_location_packages_package ON location_packages(package_id);
+      CREATE TABLE IF NOT EXISTS location_package_discounts (
+        location_id UUID NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+        package_id UUID NOT NULL REFERENCES catalog_packages(id) ON DELETE CASCADE,
+        discount_id UUID NOT NULL REFERENCES catalog_discounts(id) ON DELETE CASCADE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (location_id, package_id, discount_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_location_package_discounts_package ON location_package_discounts(package_id);
+      CREATE INDEX IF NOT EXISTS idx_location_package_discounts_discount ON location_package_discounts(discount_id);
+      INSERT INTO location_packages (location_id, package_id)
+      SELECT DISTINCT location_id, package_id FROM location_offers
+      WHERE location_id IS NOT NULL AND package_id IS NOT NULL
+      ON CONFLICT DO NOTHING;
+      INSERT INTO location_package_discounts (location_id, package_id, discount_id)
+      SELECT DISTINCT lo.location_id, lo.package_id, lod.discount_id
+      FROM location_offers lo
+      JOIN location_offer_discounts lod ON lod.offer_id = lo.id
+      WHERE lo.location_id IS NOT NULL AND lo.package_id IS NOT NULL
+      ON CONFLICT DO NOTHING;`
+  },
 ];
 
 async function runMigrations() {

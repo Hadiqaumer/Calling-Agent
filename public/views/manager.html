@@ -1,0 +1,66 @@
+<section id="managerView" class="view">
+  <div class="manager-layout">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Upload batch</p>
+          <h3>CSV Lead Import</h3>
+        </div>
+      </div>
+      <div class="upload-zone">
+        <input id="csvFile" type="file" accept=".csv,text/csv">
+        <p>Required: <strong>phone</strong>. Optional: name, city, source, notes.</p>
+      </div>
+      <div class="button-row">
+        <input id="campaignName" type="text" placeholder="Campaign name">
+        <select id="importBranchSelect" style="display:none;">
+          <option value="">All Branches</option>
+        </select>
+        <button id="uploadBtn" class="primary">Import CSV</button>
+      </div>
+      <label class="toggle" style="margin-bottom:10px;">
+        <input id="distributeToggle" type="checkbox" checked>
+        <span>Auto-distribute equally to all agents</span>
+      </label>
+      <div id="uploadResult" class="result-text"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Campaign health</p>
+          <h3>Lead Pipeline</h3>
+        </div>
+      </div>
+      <div class="metric-grid" id="managerMetrics"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Analytics</p>
+        <h3>Daily Activity (14 Days)</h3>
+      </div>
+    </div>
+    <div class="chart-wrap"><canvas id="activityChart"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Team summary</p>
+        <h3>Agent Production</h3>
+      </div>
+      <button class="primary" id="exportLeadsBtn" style="display:none;">Export CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
+        </thead>
+        <tbody id="agentTable"></tbody>
+      </table>
+    </div>
+  </section>
+</section>

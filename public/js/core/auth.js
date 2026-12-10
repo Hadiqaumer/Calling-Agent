@@ -13,7 +13,9 @@ async function initAuth() {
     const data = await API.auth.me();
     currentUser = data.user;
     document.querySelector("#sessionUser").textContent = currentUser.name;
-    document.querySelector("#sessionRole").textContent = currentUser.role.replace(/_/g, " ");
+    document.querySelector("#sessionRole").textContent = currentUser.role === "hr"
+      ? "Human Resources"
+      : currentUser.role.replace(/_/g, " ");
     document.querySelector("#appShell").style.display = "";
     startIdleTimer();
     return true;
@@ -26,7 +28,7 @@ async function initAuth() {
 function startIdleTimer() {
   resetIdleTimer();
   ["mousedown", "keydown", "touchstart", "scroll"].forEach(evt => {
-    document.addEventListener(evt, resetIdleTimer, true);
+    document.addEventListener(evt, resetIdleTimer, { passive: true, capture: true });
   });
 }
 
@@ -51,12 +53,19 @@ async function logout() {
 
 function canAccess(view) {
   const access = {
+    agentDashboardView: ["agent"],
     agentView: ["super_admin", "manager", "team_leader", "agent"],
+    offersView: ["super_admin", "manager", "team_leader", "hr"],
+    followupsView: ["super_admin", "manager", "team_leader", "agent", "auditor", "hr"],
     leadsView: ["super_admin", "manager", "team_leader", "agent"],
     submittedEnquiriesView: ["super_admin", "manager", "team_leader"],
     dataView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
+    notesView: ["super_admin", "manager", "team_leader", "hr", "agent"],
+    remindersView: ["super_admin", "manager", "team_leader", "hr", "agent", "auditor"],
     managerView: ["super_admin", "manager", "team_leader"],
+    duplicateAccessView: ["super_admin", "manager", "team_leader", "hr"],
     reportsView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
+    settingsView: ["agent"],
     securityView: ["super_admin", "manager", "auditor"],
     adminView: ["super_admin"]
   };

@@ -1,0 +1,162 @@
+<section id="agentView" class="view active">
+  <div class="work-grid">
+    <section class="panel call-panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Current lead</p>
+          <h3 id="currentLeadTitle">No lead selected</h3>
+        </div>
+        <span id="leadLockStatus" class="status-pill neutral">Unlocked</span>
+      </div>
+
+      <div class="number-display no-select" id="numberDisplay">Click Get Next Call</div>
+      <div class="timer-display" id="callTimer" style="display:none;font-size:18px;font-weight:700;color:var(--primary);text-align:center;margin:8px 0;">00:00</div>
+      <div class="lead-meta" id="leadMeta"></div>
+
+      <div class="button-row">
+        <button id="nextLeadBtn" class="primary">Get Next Call</button>
+        <button id="toggleAgentPauseBtn" type="button" aria-pressed="false">Pause timers</button>
+        <button id="copyNumberBtn" disabled>Copy Number</button>
+      </div>
+      <p id="agentPauseStatus" class="result-text agent-pause-status" role="status" hidden></p>
+
+      <label class="field">
+        <span>Customer name</span>
+        <input id="leadNameInput" type="text" placeholder="Enter customer name" autocomplete="off">
+      </label>
+
+      <label class="field">
+        <span>Customer email (optional)</span>
+        <input id="leadEmailInput" type="email" maxlength="254" placeholder="Enter customer's email" autocomplete="email">
+      </label>
+      <label class="field">
+        <span>Call status</span>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <select id="statusSelect" style="flex: 1;">
+            <option value="not_answered">Not Answered</option>
+            <option value="busy">Busy</option>
+            <option value="callback">Callback Requested</option>
+            <option value="interested">Interested</option>
+            <option value="not_interested">Not Interested</option>
+            <option value="wrong_number">Wrong Number</option>
+            <option value="do_not_call">Do Not Call</option>
+            <option value="converted">Converted</option>
+          </select>
+          <button type="button" id="addCustomStatusBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add custom status">+</button>
+        </div>
+      </label>
+
+      <label class="field" id="callbackField">
+        <span>Callback time</span>
+        <input id="callbackAt" type="datetime-local">
+      </label>
+
+      <label class="field">
+        <span>Area / address</span>
+        <input id="leadAreaDisplay" type="text" placeholder="Selected area will appear here" readonly>
+      </label>
+
+      <label class="field">
+        <span>Available package / offer</span>
+        <select id="packageNameSelect" disabled>
+          <option value="">Select a location to see offers</option>
+        </select>
+      </label>
+      <div id="serviceabilityStatus" class="serviceability-status" role="status" aria-live="polite"></div>
+      <div id="serviceabilityMatches" class="serviceability-matches" aria-live="polite"></div>
+      <div id="locationOffersList" class="serviceability-offers"></div>
+      <div id="selectedOfferDetails" class="result-text" role="status">Type the customer's address above to check service and view packages.</div>
+      <button id="buildOfferQuoteBtn" type="button" disabled>Build customer quote</button>
+
+      <label class="field">
+        <span>Customer interest</span>
+        <select id="interestTagSelect">
+          <option value="">Not tagged</option>
+          <option value="interested">Interested</option>
+          <option value="need_to_think">Need to think</option>
+          <option value="price_concern">Price concern</option>
+        </select>
+      </label>
+
+      <details id="customerHistoryPanel" class="customer-history-panel">
+        <summary>Customer history</summary>
+        <div id="customerHistoryTimeline" class="customer-history-timeline" aria-live="polite">
+          <p class="result-text">History will appear when a lead is selected.</p>
+        </div>
+      </details>
+
+      <label class="field">
+        <span>Already package</span>
+        <select id="alreadyPackageSelect">
+          <option value="">Select Package</option>
+          <option value="du">du</option>
+          <option value="etisalat">Etisalat</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Agent note</span>
+        <textarea id="noteInput" rows="3" placeholder="Short call note"></textarea>
+      </label>
+
+      <label class="field">
+        <span>Client documents (any file type)</span>
+        <input id="clientDocumentsInput" type="file" multiple>
+        <small>Save up to 5 files per upload (10 MB each, 25 MB total).</small>
+      </label>
+      <button id="uploadClientDocumentsBtn" type="button" disabled>Save client documents</button>
+      <div id="clientDocumentsList" class="client-documents-list" aria-live="polite"></div>
+
+      <button id="submitStatusBtn" class="primary full" disabled>Submit Status</button>
+
+      <!-- Cooldown Timer -->
+      <div id="cooldownBox" style="display:none;margin-top:12px;padding:12px;background:var(--soft);border-radius:8px;text-align:center;border:1px solid var(--line);">
+        <div id="cooldownLabel" style="font-size:13px;color:var(--muted);margin-bottom:6px;">Next lead in <strong id="cooldownTimer" style="color:var(--primary);">30</strong> seconds</div>
+        <div style="background:#e1d8f3;border-radius:4px;height:8px;overflow:hidden;margin-bottom:8px;">
+          <div id="cooldownBar" style="background:linear-gradient(90deg,#7347b8,#9d77d6);height:100%;width:100%;border-radius:4px;transition:width 1s linear;"></div>
+        </div>
+        <div id="cooldownPauseMessage" class="result-text" style="display:none;margin-bottom:8px;"></div>
+        <button id="skipCooldownBtn" style="min-height:32px;padding:6px 16px;font-size:12px;background:#fff;border:1px solid var(--line);border-radius:6px;cursor:pointer;color:var(--primary-dark);font-weight:600;">Skip Wait</button>
+      </div>
+    </section>
+
+    <div class="work-side">
+      <section class="panel callback-reminders-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">Follow-up schedule</p>
+            <h3>Callback Reminders</h3>
+          </div>
+          <span id="callbackCountBadge" class="status-pill neutral">0</span>
+        </div>
+        <div id="callbackReminderList" class="callback-reminder-list">
+          <p class="result-text">Loading callback reminders...</p>
+        </div>
+      </section>
+
+      <section class="panel agent-map-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">Lead location</p>
+            <h3>Area map</h3>
+          </div>
+        </div>
+        <label class="field agent-map-search-field">
+          <span>Area / address <span id="selectedAreaBadge" class="agent-map-area-badge" style="display: none;"></span></span>
+          <div class="agent-map-search-controls">
+            <input id="zoneSelect" type="text" placeholder="Type to find an area or address..." autocomplete="off">
+            <button type="button" id="addLocationBtn" class="primary" title="Add this area">+</button>
+          </div>
+          <div id="areaSearchResults" class="dropdown-results agent-map-search-results" style="display: none;"></div>
+        </label>
+        <div class="agent-map-actions">
+          <button type="button" id="showLeadAreaBtn">Show lead area</button>
+          <button type="button" id="openLeadMapBtn" disabled>Open in Maps</button>
+        </div>
+        <div id="agentMapStatus" class="result-text" role="status">Select a point on the map to find the nearest saved area.</div>
+        <div id="agentLeadMap" class="agent-lead-map" aria-label="Map for finding the lead's area"></div>
+        <p class="agent-map-hint">Type the customer's address or zone. Service availability and packages appear automatically; select a match to confirm the exact building.</p>
+      </section>
+    </div>
+  </div>
+</section>

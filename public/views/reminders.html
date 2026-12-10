@@ -1,0 +1,27 @@
+<section id="remindersView" class="view">
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Private reminders</p>
+        <h3>My Reminders</h3>
+      </div>
+      <p class="result-text">Due reminders pop up every 30 minutes until marked done.</p>
+    </div>
+    <form id="personalReminderForm" class="personal-reminder-form">
+      <label class="field">
+        <span>Reminder title</span>
+        <input id="personalReminderTitle" type="text" maxlength="200" placeholder="What should you remember?" required>
+      </label>
+      <label class="field">
+        <span>Details (optional)</span>
+        <textarea id="personalReminderDetails" rows="2" maxlength="2000" placeholder="Add more details"></textarea>
+      </label>
+      <label class="field">
+        <span>Date and time</span>
+        <input id="personalReminderAt" type="datetime-local" required>
+      </label>
+      <button id="personalReminderSave" class="primary" type="submit">Add reminder</button>
+    </form>
+    <div id="personalReminderList" class="personal-reminder-list" aria-live="polite"></div>
+  </section>
+</section>

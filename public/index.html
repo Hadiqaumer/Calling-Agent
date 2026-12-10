@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Expires" content="0">
   <title>LeadGuard Call Center</title>
-  <link rel="stylesheet" href="/css/styles.css">
-  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/css/variables.css?v=9">
+  <link rel="stylesheet" href="/css/base.css?v=8">
+  <link rel="stylesheet" href="/css/layout.css?v=8">
+  <link rel="stylesheet" href="/css/components.css?v=29">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
 </head>
 <body>
   <div id="app">
     <div id="toastContainer"></div>
-
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
     <div class="app-shell" id="appShell" style="display:none;">
       <aside class="sidebar" id="sidebar">
         <div class="brand">
@@ -32,12 +33,19 @@
         </div>
 
         <nav class="nav" id="mainNav">
-          <button class="nav-button active" data-view="agentView" data-roles="super_admin,manager,team_leader,agent">Agent Desk</button>
+          <button class="nav-button active" data-view="agentDashboardView" data-roles="agent">My Dashboard</button>
+          <button class="nav-button" data-view="agentView" data-roles="super_admin,manager,team_leader,agent">Agent Desk</button>
+          <button class="nav-button" data-view="offersView" data-roles="super_admin,manager,team_leader,hr">Location Offers</button>
+          <button class="nav-button" data-view="followupsView" data-roles="super_admin,manager,team_leader,agent,auditor,hr">Follow-ups</button>
           <button class="nav-button" data-view="leadsView" data-roles="super_admin,manager,team_leader,agent">Enquiry</button>
           <button class="nav-button" data-view="submittedEnquiriesView" data-roles="super_admin,manager,team_leader">Submitted Enquiries</button>
           <button class="nav-button" data-view="dataView" data-roles="super_admin,manager,team_leader,agent,auditor">Data</button>
+          <button class="nav-button" data-view="notesView" data-roles="super_admin,manager,team_leader,hr,agent">My Notes</button>
+          <button class="nav-button" data-view="remindersView" data-roles="super_admin,manager,team_leader,hr,agent,auditor">My Reminders</button>
           <button class="nav-button" data-view="managerView" data-roles="super_admin,manager,team_leader">Manager</button>
-          <button class="nav-button" data-view="reportsView" data-roles="super_admin,manager,team_leader,auditor">Reports</button>
+          <button class="nav-button" data-view="duplicateAccessView" data-roles="super_admin,manager,team_leader,hr">Duplicate Approvals</button>
+          <button class="nav-button" data-view="reportsView" data-roles="super_admin,manager,team_leader,agent,auditor">Reports</button>
+          <button class="nav-button" data-view="settingsView" data-roles="agent">Settings</button>
           <button class="nav-button" data-view="securityView" data-roles="super_admin,manager,auditor">Security</button>
           <button class="nav-button" data-view="adminView" data-roles="super_admin">Admin</button>
         </nav>
@@ -62,631 +70,77 @@
           </div>
         </section>
 
-        <!-- AGENT DESK -->
-        <section id="agentView" class="view active">
-          <div class="work-grid">
-            <section class="panel call-panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Current lead</p>
-                  <h3 id="currentLeadTitle">No lead selected</h3>
-                </div>
-                <span id="leadLockStatus" class="status-pill neutral">Unlocked</span>
-              </div>
-
-              <div class="number-display no-select" id="numberDisplay">Click Get Next Call</div>
-              <div class="timer-display" id="callTimer" style="display:none;font-size:18px;font-weight:700;color:var(--primary);text-align:center;margin:8px 0;">00:00</div>
-              <div class="lead-meta" id="leadMeta"></div>
-
-              <div class="button-row">
-                <button id="nextLeadBtn" class="primary">Get Next Call</button>
-                <button id="copyNumberBtn" disabled>Copy Number</button>
-              </div>
-
-              <label class="field">
-                <span>Customer name</span>
-                <input id="leadNameInput" type="text" placeholder="Enter customer name" autocomplete="off">
-              </label>
-
-              <label class="field">
-                <span>Call status</span>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <select id="statusSelect" style="flex: 1;">
-                    <option value="not_answered">Not Answered</option>
-                    <option value="busy">Busy</option>
-                    <option value="callback">Callback Requested</option>
-                    <option value="interested">Interested</option>
-                    <option value="not_interested">Not Interested</option>
-                    <option value="wrong_number">Wrong Number</option>
-                    <option value="do_not_call">Do Not Call</option>
-                    <option value="converted">Converted</option>
-                  </select>
-                  <button type="button" id="addCustomStatusBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add custom status">+</button>
-                </div>
-              </label>
-
-              <label class="field" id="callbackField">
-                <span>Callback time</span>
-                <input id="callbackAt" type="datetime-local">
-              </label>
-
-              <label class="field" style="position: relative;">
-                <span>Area <span id="selectedAreaBadge" style="display: none; background: var(--primary, #0f766e); color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; margin-left: 8px; vertical-align: middle;"></span></span>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <input id="zoneSelect" type="text" placeholder="Search Area/Building..." autocomplete="off" style="flex: 1;">
-                  <button type="button" id="addLocationBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add new Area/Building">+</button>
-                </div>
-                <div id="areaSearchResults" class="dropdown-results" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg); border: 1px solid var(--border); z-index: 1000; max-height: 200px; overflow-y: auto; border-radius: 4px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);"></div>
-              </label>
-
-              <label class="field">
-                <span>Package name</span>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <select id="packageNameSelect" style="flex: 1;">
-                    <option value="">Select Package</option>
-                    <option value="du">du</option>
-                    <option value="etisalat">Etisalat</option>
-                  </select>
-                  <button type="button" id="addCustomPackageBtn" class="primary" style="padding: 0 12px; height: 38px; font-size: 18px; line-height: 1;" title="Add custom package">+</button>
-                </div>
-              </label>
-
-              <label class="field">
-                <span>Already package</span>
-                <select id="alreadyPackageSelect">
-                  <option value="">Select Package</option>
-                  <option value="du">du</option>
-                  <option value="etisalat">Etisalat</option>
-                </select>
-              </label>
-
-
-              <label class="field">
-                <span>Agent note</span>
-                <textarea id="noteInput" rows="3" placeholder="Short call note"></textarea>
-              </label>
-
-              <button id="submitStatusBtn" class="primary full" disabled>Submit Status</button>
-
-              <!-- Cooldown Timer -->
-              <div id="cooldownBox" style="display:none;margin-top:12px;padding:12px;background:#edf6f4;border-radius:8px;text-align:center;border:1px solid #dbe3df;">
-                <div style="font-size:13px;color:#63716d;margin-bottom:6px;">Next lead in <strong id="cooldownTimer" style="color:var(--primary);">30</strong> seconds</div>
-                <div style="background:#e5e7eb;border-radius:4px;height:8px;overflow:hidden;margin-bottom:8px;">
-                  <div id="cooldownBar" style="background:linear-gradient(90deg,#0f766e,#14b8a6);height:100%;width:100%;border-radius:4px;transition:width 1s linear;"></div>
-                </div>
-                <button id="skipCooldownBtn" style="min-height:32px;padding:6px 16px;font-size:12px;background:#fff;border:1px solid #dbe3df;border-radius:6px;cursor:pointer;color:#0f766e;font-weight:600;">Skip Wait</button>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">My performance</p>
-                  <h3 id="agentName">Agent</h3>
-                </div>
-              </div>
-              <div class="metric-grid" id="agentMetrics"></div>
-              <div class="rules-list">
-                <div><strong>Not Answered</strong><span>Available to any agent after 1 hour</span></div>
-                <div><strong>Busy</strong><span>Returns to same agent after 1 hour</span></div>
-                <div><strong>Callback</strong><span>Returns to same agent at callback time</span></div>
-              </div>
-            </section>
-          </div>
-        </section>
-
-        <!-- LEADS LIST -->
-        <section id="leadsView" class="view">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Enquiry leads</p>
-                <h3>Enquiry</h3>
-              </div>
-              <div class="button-row" style="flex-wrap:wrap;gap:8px;">
-                <input type="text" id="leadSearch" placeholder="Search phone, name, city...">
-                <select id="leadStatusFilter">
-                  <option value="interested" selected>Interested</option>
-                  <option value="callback">Callback</option>
-                  <option value="">All Enquiry</option>
-                  <option value="converted">Converted</option>
-                  <option value="closed">Closed</option>
-                </select>
-                <input type="date" id="leadDateFrom" title="From Date">
-                <input type="date" id="leadDateTo" title="To Date">
-                <select id="leadAgentFilter">
-                  <option value="">All Agents</option>
-                </select>
-                <select id="leadsPageSize" title="Rows per page">
-                  <option value="10" selected>10 / page</option>
-                  <option value="20">20 / page</option>
-                  <option value="30">30 / page</option>
-                  <option value="40">40 / page</option>
-                  <option value="50">50 / page</option>
-                </select>
-                <button class="primary" id="searchLeadsBtn">Search</button>
-                <span id="leadsCount" style="font-size:13px;color:var(--muted);align-self:center;"></span>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Phone</th><th>Name</th><th>City</th><th>Area/Zone</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Agent</th><th>Date</th></tr>
-                </thead>
-                <tbody id="leadsTable"></tbody>
-              </table>
-            </div>
-            <div class="pagination" id="leadsPagination"></div>
-          </div>
-        </section>
-
-        <!-- SUBMITTED ENQUIRIES LIST -->
-        <section id="submittedEnquiriesView" class="view">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Manager Actions</p>
-                <h3>Submitted Enquiries</h3>
-              </div>
-              <button class="danger" id="clearSubmittedEnquiriesBtn" style="min-height:32px;padding:6px 12px;font-size:12px;">Clear All</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Time</th><th>Phone</th><th>Name</th><th>Area</th><th>Package</th><th>Agent</th><th>Action Taken</th></tr>
-                </thead>
-                <tbody id="submittedEnquiriesTable"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- DATA VIEW -->
-        <section id="dataView" class="view">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">All records</p>
-                <h3>Data</h3>
-              </div>
-              <div class="button-row" style="flex-wrap:wrap;gap:8px;">
-                <input type="text" id="dataSearch" placeholder="Search phone, name, city...">
-                <select id="dataStatusFilter">
-                  <option value="">All Status</option>
-                  <option value="new">New</option>
-                  <option value="locked">Locked</option>
-                  <option value="interested">Interested</option>
-                  <option value="callback">Callback</option>
-                  <option value="retry_scheduled">Retry Scheduled</option>
-                  <option value="callback_scheduled">Callback Scheduled</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="converted">Converted</option>
-                  <option value="closed">Closed</option>
-                  <option value="do_not_call">Do Not Call</option>
-                </select>
-                <input type="date" id="dataDateFrom" title="Start Date">
-                <input type="date" id="dataDateTo" title="End Date">
-                <button id="btnDataToday">Today</button>
-                <button id="btnDataYesterday">Yesterday</button>
-                <select id="dataAgentFilter">
-                  <option value="">All Agents</option>
-                </select>
-                <button class="primary" id="searchDataBtn">Search</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Phone</th><th>Name</th><th>City</th><th>Area/Zone</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Assigned Agent</th><th>Date</th></tr>
-                </thead>
-                <tbody id="dataTable"></tbody>
-              </table>
-            </div>
-            <div class="pagination" id="dataPagination"></div>
-          </div>
-        </section>
-        <section id="managerView" class="view">
-          <div class="manager-layout">
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Upload batch</p>
-                  <h3>CSV Lead Import</h3>
-                </div>
-              </div>
-              <div class="upload-zone">
-                <input id="csvFile" type="file" accept=".csv,text/csv">
-                <p>Required: <strong>phone</strong>. Optional: name, city, source, notes.</p>
-              </div>
-              <div class="button-row">
-                <input id="campaignName" type="text" placeholder="Campaign name">
-                <select id="importBranchSelect" style="display:none;">
-                  <option value="">All Branches</option>
-                </select>
-                <button id="uploadBtn" class="primary">Import CSV</button>
-              </div>
-              <label class="toggle" style="margin-bottom:10px;">
-                <input id="distributeToggle" type="checkbox" checked>
-                <span>Auto-distribute equally to all agents</span>
-              </label>
-              <div id="uploadResult" class="result-text"></div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Campaign health</p>
-                  <h3>Lead Pipeline</h3>
-                </div>
-              </div>
-              <div class="metric-grid" id="managerMetrics"></div>
-            </section>
-          </div>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Analytics</p>
-                <h3>Daily Activity (14 Days)</h3>
-              </div>
-            </div>
-            <div class="chart-wrap"><canvas id="activityChart"></canvas></div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Team summary</p>
-                <h3>Agent Production</h3>
-              </div>
-              <button class="primary" id="exportLeadsBtn" style="display:none;">Export CSV</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
-                </thead>
-                <tbody id="agentTable"></tbody>
-              </table>
-            </div>
-          </section>
-        </section>
-
-        <!-- SECURITY -->
-        <section id="securityView" class="view">
-          <div class="manager-layout">
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Threat management</p>
-                  <h3>Security Alerts</h3>
-                </div>
-              </div>
-              <div id="securityAlerts" class="alert-list"></div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Policy controls</p>
-                  <h3>Exposure Limits</h3>
-                </div>
-              </div>
-              <label class="field">
-                <span>Max reveals per hour per agent</span>
-                <input id="maxRevealLimit" type="number" min="1" value="80">
-              </label>
-              <label class="toggle">
-                <input id="copyToggle" type="checkbox" checked>
-                <span>Allow one-number copy button</span>
-              </label>
-              <button id="savePolicyBtn" class="primary">Save Policy</button>
-            </section>
-          </div>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">2FA Security</p>
-                <h3>Two-Factor Authentication</h3>
-              </div>
-            </div>
-            <div id="twoFASection">
-              <p id="twoFAStatus" style="color:var(--muted);margin-bottom:14px;">Loading...</p>
-              <div class="button-row">
-                <button id="setup2FABtn" class="primary">Setup 2FA</button>
-                <button id="disable2FABtn" class="danger" style="display:none;">Disable 2FA</button>
-              </div>
-              <div id="twoFASetupArea" style="display:none;margin-top:14px;">
-                <img id="twoFAQR" class="qr-img" alt="2FA QR Code">
-                <div class="secret-box" id="twoFASecret"></div>
-                <label class="field">
-                  <span>Verify Code</span>
-                  <input type="text" id="twoFAVerifyCode" placeholder="123456" maxlength="6">
-                </label>
-                <button id="enable2FABtn" class="primary">Enable 2FA</button>
-              </div>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Audit trail</p>
-                <h3>Recent Lead Access</h3>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Time</th><th>User</th><th>Action</th><th>Lead</th><th>Detail</th></tr>
-                </thead>
-                <tbody id="auditTable"></tbody>
-              </table>
-            </div>
-          </section>
-        </section>
-
-        <!-- REPORTS -->
-        <section id="reportsView" class="view">
-          <!-- MY REPORT (Individual Agent Report) - Visible to ALL -->
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Individual</p>
-                <h3 id="myReportTitle">My Report</h3>
-              </div>
-              <div class="button-row">
-                <input type="date" id="myReportDate">
-                <select id="reportBranchSelect" style="display:none;">
-                  <option value="">All Branches</option>
-                </select>
-                <select id="myReportAgentSelect" style="display:none;">
-                  <option value="">Select Agent</option>
-                </select>
-                <button class="primary" id="loadMyReportBtn">Load</button>
-                <button id="downloadMyReportBtn" style="display:none;">Download CSV</button>
-              </div>
-            </div>
-            <div id="myReportSummary" style="margin-bottom:12px;"></div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Agent Name</th>
-                    <th>Total Dialed</th>
-                    <th>Connected</th>
-                    <th>Converted</th>
-                    <th>Not Answered</th>
-                    <th>Busy</th>
-                    <th>Wrong Number</th>
-                    <th>DNC</th>
-                    <th>Enquiry</th>
-                    <th>Late</th>
-                    <th>Avg Time</th>
-                    <th>Etisalat</th>
-                    <th>Du</th>
-                    <th>Inzone</th>
-                    <th>Tawn</th>
-                    <th>FNE</th>
-                  </tr>
-                </thead>
-                <tbody id="myReportTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <!-- DAILY SHEET (Owner Report) - Manager/Admin only -->
-          <section class="panel" id="dailySheetPanel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Owner Sheet</p>
-                <h3>Daily Sheet</h3>
-              </div>
-              <div class="button-row">
-                <input type="date" id="dailySheetDate">
-                <button class="primary" id="loadDailySheetBtn">Load</button>
-                <button id="downloadDailySheetBtn" style="display:none;">Download CSV</button>
-              </div>
-            </div>
-            <div id="dailySheetSummary" style="margin-bottom:12px;"></div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Agent Name</th><th>Total Dialed</th><th>Connected</th><th>Not Responded</th><th>DNC</th><th>Enquiry</th><th>Etisalat</th><th>Du</th><th>Inzone</th><th>Tawn</th><th>FNE</th></tr>
-                </thead>
-                <tbody id="dailySheetTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <!-- DNCR REPORT - Manager/Admin only -->
-          <section class="panel" id="dncrPanel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Compliance</p>
-                <h3>DNCR Report</h3>
-              </div>
-              <div class="button-row">
-                <input type="date" id="dncrDate">
-                <button class="primary" id="loadDncrBtn">Load</button>
-                <button id="downloadDncrBtn" style="display:none;">Download CSV</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Phone</th><th>Area/Zone</th><th>Agent</th><th>Date</th><th>Campaign</th><th>Note</th></tr>
-                </thead>
-                <tbody id="dncrTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-
-        </section>
-
-        <!-- ADMIN -->
-        <section id="adminView" class="view">
-          <div class="manager-layout">
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Users</p>
-                  <h3>Role Management</h3>
-                </div>
-                <button class="primary" id="addUserBtn">Add User</button>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Status</th><th>Branch</th><th>Actions</th></tr>
-                  </thead>
-                  <tbody id="userTable"></tbody>
-                </table>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Campaigns</p>
-                  <h3>Campaign Management</h3>
-                </div>
-                <button class="primary" id="addCampaignBtn">Add Campaign</button>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
-                  </thead>
-                  <tbody id="campaignTable"></tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">IP Whitelist</p>
-                <h3>Office IP Restrictions</h3>
-              </div>
-              <button class="primary" id="addIPBtn">Add IP</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>IP Address</th><th>Description</th><th>Status</th><th>Actions</th></tr>
-                </thead>
-                <tbody id="ipTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Branches</p>
-                <h3>Branch Management</h3>
-              </div>
-              <button class="primary" id="addBranchBtn">Add Branch</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Name</th><th>Location</th><th>Status</th><th>Actions</th></tr>
-                </thead>
-                <tbody id="branchTable"></tbody>
-              </table>
-            </div>
-          </section>
-        </section>
+        <!-- Lazy-loaded views mount here -->
+        <div id="viewContainer"></div>
       </main>
     </div>
   </div>
 
-  <!-- Late Response Popup -->
-  <div id="latePopup" class="modal-overlay" style="display:none;z-index:2000;">
-    <div class="modal" style="border:2px solid #dc2626;">
-      <div class="modal-header" style="background:#dc2626;color:#fff;">
-        <h3>⚠️ No Response Late!</h3>
-      </div>
-      <div class="modal-body">
-        <p style="font-size:16px;">3 minutes have passed since you got this number. Please submit the call status immediately.</p>
-        <p id="latePopupTimer" style="font-size:20px;font-weight:700;color:#dc2626;text-align:center;margin-top:10px;">03:00+</p>
-      </div>
-      <div class="modal-footer">
-        <button class="primary" id="latePopupCloseBtn" style="background:#dc2626;border-color:#dc2626;">OK, I will submit now</button>
-      </div>
-    </div>
+  <!-- Lazy-loaded reminder/warning popups mount here -->
+  <div id="popupContainer"></div>
+
+  <div id="personalNotesWidget" class="personal-notes-widget" hidden>
+    <button id="personalNotesToggle" class="personal-notes-toggle" type="button" aria-expanded="false" aria-controls="personalNotesPanel">
+      My Notes
+    </button>
+    <section id="personalNotesPanel" class="personal-notes-panel" aria-label="My personal notes" hidden>
+      <header class="personal-notes-header">
+        <div>
+          <h2>Recent Notes</h2>
+          <p>Your three latest private notes</p>
+        </div>
+        <button id="personalNotesClose" class="personal-notes-close" type="button" aria-label="Close notes">×</button>
+      </header>
+      <form id="widgetPersonalNoteForm" class="personal-notes-form">
+        <label for="widgetPersonalNoteInput">Add a note</label>
+        <textarea id="widgetPersonalNoteInput" rows="2" maxlength="5000" placeholder="Write a private note..." required></textarea>
+        <button id="widgetPersonalNoteSave" class="primary" type="submit">Add note</button>
+      </form>
+      <div id="personalNotesList" class="personal-notes-list" aria-live="polite"></div>
+      <button id="personalNotesViewAll" class="personal-notes-view-all primary" type="button">View all notes</button>
+    </section>
   </div>
 
-  <!-- DNCR Warning Popup (per-lead) -->
-  <div id="dncrPopup" class="modal-overlay" style="display:none;z-index:2000;">
-    <div class="modal" style="border:2px solid #b91c1c;">
-      <div class="modal-header" style="background:#b91c1c;color:#fff;">
-        <h3>🚫 Do Not Call — Warning</h3>
-      </div>
-      <div class="modal-body">
-        <p style="font-size:16px;">This phone number was previously marked as <strong>Do Not Call</strong>. <strong style="color:#b91c1c;">Do not call this number again.</strong></p>
-        <p id="dncrPopupDetail" style="font-size:14px;color:var(--muted);margin-top:10px;"></p>
-      </div>
-      <div class="modal-footer">
-        <button class="primary" id="dncrPopupCloseBtn" style="background:#b91c1c;border-color:#b91c1c;">I understand — Do Not Call</button>
-      </div>
-    </div>
+  <div id="personalRemindersWidget" class="personal-reminders-widget" hidden>
+    <button id="personalRemindersToggle" class="personal-notes-toggle" type="button" aria-expanded="false" aria-controls="personalRemindersPanel">
+      My Reminders
+    </button>
+    <section id="personalRemindersPanel" class="personal-notes-panel personal-reminders-panel" aria-label="My personal reminders" hidden>
+      <header class="personal-notes-header">
+        <div>
+          <h2>Upcoming Reminders</h2>
+          <p>Your next three personal reminders</p>
+        </div>
+        <button id="personalRemindersClose" class="personal-notes-close" type="button" aria-label="Close reminders">×</button>
+      </header>
+      <form id="widgetPersonalReminderForm" class="personal-reminder-widget-form">
+        <label for="widgetPersonalReminderTitle">Reminder title</label>
+        <input id="widgetPersonalReminderTitle" type="text" maxlength="200" placeholder="What should you remember?" required>
+        <label for="widgetPersonalReminderDetails">Details (optional)</label>
+        <textarea id="widgetPersonalReminderDetails" rows="2" maxlength="2000" placeholder="Add more details"></textarea>
+        <label for="widgetPersonalReminderAt">Date and time</label>
+        <input id="widgetPersonalReminderAt" type="datetime-local" required>
+        <button id="widgetPersonalReminderSave" class="primary" type="submit">Add reminder</button>
+      </form>
+      <div id="personalRemindersList" class="personal-reminder-list" aria-live="polite"></div>
+      <button id="personalRemindersViewAll" class="personal-notes-view-all primary" type="button">View all reminders</button>
+    </section>
   </div>
 
-  <!-- Daily DNC Reminder Popup -->
-  <div id="dncReminderPopup" class="modal-overlay" style="display:none;z-index:2100;">
-    <div class="modal" style="border:2px solid #b91c1c;max-width:520px;">
-      <div class="modal-header" style="background:#b91c1c;color:#fff;">
-        <h3>🔔 Yesterday's DNC Reminder</h3>
+  <div id="personalReminderPopup" class="personal-reminder-popup" role="dialog" aria-modal="true" aria-labelledby="personalReminderPopupTitle" hidden>
+    <section class="personal-reminder-dialog">
+      <p class="eyebrow">Personal reminder</p>
+      <h2 id="personalReminderPopupTitle"></h2>
+      <p id="personalReminderPopupDescription" class="personal-reminder-description"></p>
+      <p id="personalReminderPopupTime" class="personal-reminder-time"></p>
+      <div class="personal-reminder-actions">
+        <button id="personalReminderDismiss" type="button">Dismiss</button>
+        <button id="personalReminderDone" type="button" class="primary">Mark done</button>
       </div>
-      <div class="modal-body">
-        <p style="font-size:15px;font-weight:600;margin-bottom:12px;">You marked these numbers as <strong>Do Not Call</strong> yesterday. <span style="color:#b91c1c;">Do NOT call them again today.</span></p>
-        <div id="dncReminderList" style="max-height:300px;overflow-y:auto;display:grid;gap:8px;"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="primary" id="dncReminderCloseBtn" style="background:#b91c1c;border-color:#b91c1c;width:100%;">I understand — I will not call these numbers</button>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <!-- Enquiry Reminder Popup (next day call reminder) -->
-  <div id="enquiryReminderPopup" class="modal-overlay" style="display:none;z-index:2200;">
-    <div class="modal" style="border:2px solid #0f766e;max-width:580px;">
-      <div class="modal-header" style="background:#0f766e;color:#fff;">
-        <h3>📋 Kal ke Interested Users — Aaj Call Karo</h3>
-      </div>
-      <div class="modal-body">
-        <p style="font-size:14px;color:#374151;margin-bottom:14px;">Yeh users <strong>kal interested</strong> the — aaj inhe follow-up call karo:</p>
-        <div id="enquiryReminderList" style="max-height:350px;overflow-y:auto;display:grid;gap:8px;"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="primary" id="enquiryReminderCloseBtn" style="width:100%;">Theek hai — Abhi call karta hoon</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Retry Due Popup (no-response leads due again) -->
-  <div id="retryDuePopup" class="modal-overlay" style="display:none;z-index:2300;">
-    <div class="modal" style="border:2px solid #d97706;max-width:560px;">
-      <div class="modal-header" style="background:#d97706;color:#fff;">
-        <h3>🔁 Call Again — No Response Leads</h3>
-      </div>
-      <div class="modal-body">
-        <p style="font-size:15px;font-weight:600;margin-bottom:12px;">Yeh numbers ka <strong>koi response nahi aaya</strong> — ab 2 ghante guzar gaye, <span style="color:#d97706;">dobara call karo:</span></p>
-        <div id="retryDueList" style="max-height:300px;overflow-y:auto;display:grid;gap:8px;"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="primary" id="retryDueCloseBtn" style="background:#d97706;border-color:#d97706;width:100%;">Theek hai — Call karta hoon</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal -->
+  <!-- Shared Modal -->
   <div id="modalOverlay" class="modal-overlay" style="display:none;">
     <div class="modal">
       <div class="modal-header">
@@ -698,9 +152,14 @@
     </div>
   </div>
 
-  <script src="/js/api.js"></script>
-  <script src="/js/auth.js"></script>
-  <script src="/js/dashboard.js"></script>
-  <script src="/js/app.js?v=12"></script>
+  <script src="/js/core/api.js?v=28" defer></script>
+  <script src="/js/core/auth.js?v=12" defer></script>
+  <script src="/js/core/state.js?v=8" defer></script>
+  <script src="/js/core/utils.js?v=8" defer></script>
+  <script src="/js/core/modal.js?v=6" defer></script>
+  <script src="/js/core/socket.js?v=9" defer></script>
+  <script src="/js/core/notes.js?v=4" defer></script>
+  <script src="/js/core/personal-reminders.js?v=2" defer></script>
+  <script src="/js/core/router.js?v=40" defer></script>
 </body>
 </html>

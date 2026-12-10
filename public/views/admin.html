@@ -1,0 +1,75 @@
+<section id="adminView" class="view">
+  <div class="manager-layout">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Users</p>
+          <h3>Role Management</h3>
+        </div>
+        <button class="primary" id="addUserBtn">Add User</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Status</th><th>Branch</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="userTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Campaigns</p>
+          <h3>Campaign Management</h3>
+        </div>
+        <button class="primary" id="addCampaignBtn">Add Campaign</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="campaignTable"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">IP Whitelist</p>
+        <h3>Office IP Restrictions</h3>
+      </div>
+      <button class="primary" id="addIPBtn">Add IP</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>IP Address</th><th>Description</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="ipTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Branches</p>
+        <h3>Branch Management</h3>
+      </div>
+      <button class="primary" id="addBranchBtn">Add Branch</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Location</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="branchTable"></tbody>
+      </table>
+    </div>
+  </section>
+</section>

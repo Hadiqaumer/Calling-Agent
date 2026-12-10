@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const config = require("../config");
 const { query } = require("../db/postgres");
 const { validatePassword, getClientIp, hashToken } = require("../utils/security");
-const { authenticate } = require("../middleware/auth");
+const { authenticate, invalidateSessionCache, clearUserSessionCache } = require("../middleware/auth");
 const router = express.Router();
 
 // Step 1: Email + Password
@@ -153,6 +153,7 @@ router.post("/2fa/disable", authenticate, async (req, res) => {
 router.post("/logout", authenticate, async (req, res) => {
   try {
     await query("UPDATE sessions SET revoked = true WHERE id = $1", [req.sessionId]);
+    invalidateSessionCache(req.tokenHash);
     res.json({ loggedOut: true });
   } catch {
     res.status(500).json({ error: "Logout failed" });
@@ -162,6 +163,89 @@ router.post("/logout", authenticate, async (req, res) => {
 // Me
 router.get("/me", authenticate, (req, res) => {
   res.json({ user: req.user });
+});
+
+router.get("/preferences", authenticate, async (req, res) => {
+  try {
+    const { rows } = await query(
+      `SELECT theme, notification_sound AS "notificationSound",
+              dashboard_landing AS "dashboardLanding"
+       FROM user_preferences WHERE user_id = $1`,
+      [req.user.id]
+    );
+    res.json(rows[0] || {
+      theme: "light",
+      notificationSound: false,
+      dashboardLanding: "dashboard"
+    });
+  } catch (err) {
+    console.error("Load personal preferences error:", err);
+    res.status(500).json({ error: "Could not load personal preferences" });
+  }
+});
+
+router.put("/preferences", authenticate, async (req, res) => {
+  const { theme, notificationSound, dashboardLanding } = req.body || {};
+  if (!["light", "dark"].includes(theme)) {
+    return res.status(400).json({ error: "Choose a valid color theme" });
+  }
+  if (typeof notificationSound !== "boolean") {
+    return res.status(400).json({ error: "Notification sound setting must be enabled or disabled" });
+  }
+  if (!["dashboard", "agentDesk"].includes(dashboardLanding)) {
+    return res.status(400).json({ error: "Choose a valid start page" });
+  }
+
+  try {
+    const { rows } = await query(
+      `INSERT INTO user_preferences (user_id, theme, notification_sound, dashboard_landing, updated_at)
+       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+       ON CONFLICT (user_id) DO UPDATE SET
+         theme = EXCLUDED.theme,
+         notification_sound = EXCLUDED.notification_sound,
+         dashboard_landing = EXCLUDED.dashboard_landing,
+         updated_at = CURRENT_TIMESTAMP
+       RETURNING theme, notification_sound AS "notificationSound",
+                 dashboard_landing AS "dashboardLanding"`,
+      [req.user.id, theme, notificationSound, dashboardLanding]
+    );
+    res.json(rows[0]);
+  } catch (err) {
+    console.error("Save personal preferences error:", err);
+    res.status(500).json({ error: "Could not save personal preferences" });
+  }
+});
+
+router.put("/profile", authenticate, async (req, res) => {
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (name.length < 2 || name.length > 100) {
+    return res.status(400).json({ error: "Name must be between 2 and 100 characters" });
+  }
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: "Enter a valid email address" });
+  }
+
+  try {
+    const { rows: existingUsers } = await query(
+      "SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2 LIMIT 1",
+      [email, req.user.id]
+    );
+    if (existingUsers.length) return res.status(409).json({ error: "That email address is already in use" });
+
+    const { rows } = await query(
+      `UPDATE users SET name = $1, email = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3 RETURNING id, name, email, role, branch_id`,
+      [name, email, req.user.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "User account not found" });
+    clearUserSessionCache(req.user.id);
+    res.json({ user: rows[0] });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "That email address is already in use" });
+    console.error("Update profile error:", err);
+    res.status(500).json({ error: "Could not update your profile" });
+  }
 });
 
 // Forgot password
@@ -202,6 +286,7 @@ router.post("/change-password", authenticate, async (req, res) => {
 
     // Revoke all other sessions
     await query("UPDATE sessions SET revoked = true WHERE user_id = $1 AND id != $2", [req.user.id, req.sessionId]);
+    clearUserSessionCache(req.user.id);
 
     res.json({ success: true });
   } catch {
@@ -219,10 +304,12 @@ async function createSession(user, req) {
   const expiresAt = new Date();
   expiresAt.setHours(expiresAt.getHours() + 8);
 
+  const ip = getClientIp(req);
+  const safeIp = /^[0-9a-fA-F:.]+$/.test(ip || "") ? ip : null;
   await query(
     `INSERT INTO sessions (user_id, token_hash, ip_address, user_agent, expires_at)
      VALUES ($1, $2, $3, $4, $5)`,
-    [user.id, hashToken(token), getClientIp(req), req.headers["user-agent"] || "", expiresAt]
+    [user.id, hashToken(token), safeIp, req.headers["user-agent"] || "", expiresAt]
   );
 
   return token;

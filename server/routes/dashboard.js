@@ -47,6 +47,9 @@ router.get("/agent-performance", requireRole("super_admin", "manager", "team_lea
         (SELECT COUNT(*) FROM audit_logs WHERE user_id = u.id AND action = 'number_revealed') as viewed,
         (SELECT COUNT(*) FROM attempts WHERE user_id = u.id) as completed,
         (SELECT COUNT(*) FROM attempts WHERE user_id = u.id AND status = 'converted') as converted,
+        (SELECT COUNT(*) FROM attempts WHERE user_id = u.id AND status = 'not_answered') as not_answered,
+        (SELECT COUNT(*) FROM attempts WHERE user_id = u.id AND status = 'busy') as busy,
+        (SELECT COUNT(*) FROM attempts WHERE user_id = u.id AND status = 'callback') as callbacks,
         (SELECT COUNT(*) FROM security_alerts WHERE user_id = u.id) as flags
       FROM users u
       WHERE u.role = 'agent' AND u.active = true`;
@@ -65,6 +68,173 @@ router.get("/agent-performance", requireRole("super_admin", "manager", "team_lea
     sql += ` ORDER BY u.name`;
     const { rows } = await query(sql, params);
     res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/my-overview", requireRole("agent"), async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const sinceLocalDay = `((NOW() AT TIME ZONE 'Asia/Karachi')::date - INTERVAL '6 days') AT TIME ZONE 'Asia/Karachi'`;
+    const [summary, activity, statusBreakdown, assignedLeads, weeklyComparison, hourlyActivity, pauses, recentActivity] = await Promise.all([
+      query(
+        `SELECT
+           COUNT(*) FILTER (
+             WHERE DATE(created_at AT TIME ZONE 'Asia/Karachi') =
+               (NOW() AT TIME ZONE 'Asia/Karachi')::date
+           )::int AS calls_today,
+           COUNT(*) FILTER (
+             WHERE status = 'converted'
+               AND DATE(created_at AT TIME ZONE 'Asia/Karachi') =
+                 (NOW() AT TIME ZONE 'Asia/Karachi')::date
+           )::int AS converted_today,
+           COUNT(*) FILTER (WHERE status = 'converted')::int AS converted_last_7_days,
+           COALESCE(AVG(call_duration_seconds) FILTER (
+             WHERE call_duration_seconds > 0
+               AND DATE(created_at AT TIME ZONE 'Asia/Karachi') =
+                 (NOW() AT TIME ZONE 'Asia/Karachi')::date
+           ), 0)::int AS average_call_seconds_today
+         FROM attempts
+         WHERE user_id = $1 AND created_at >= ${sinceLocalDay}`,
+        [userId]
+      ),
+      query(
+        `WITH daily AS (
+           SELECT DATE(created_at AT TIME ZONE 'Asia/Karachi') AS day,
+                  COUNT(*)::int AS calls,
+                  COUNT(*) FILTER (WHERE status = 'converted')::int AS converted
+           FROM attempts
+           WHERE user_id = $1 AND created_at >= ${sinceLocalDay}
+           GROUP BY DATE(created_at AT TIME ZONE 'Asia/Karachi')
+         )
+         SELECT days.day::date AS day,
+                COALESCE(daily.calls, 0)::int AS calls,
+                COALESCE(daily.converted, 0)::int AS converted
+         FROM generate_series(
+           (NOW() AT TIME ZONE 'Asia/Karachi')::date - INTERVAL '6 days',
+           (NOW() AT TIME ZONE 'Asia/Karachi')::date,
+           INTERVAL '1 day'
+         ) AS days(day)
+         LEFT JOIN daily ON daily.day = days.day::date
+         ORDER BY days.day`,
+        [userId]
+      ),
+      query(
+        `SELECT status, COUNT(*)::int AS count
+         FROM attempts
+         WHERE user_id = $1 AND created_at >= ${sinceLocalDay}
+         GROUP BY status
+         ORDER BY count DESC`,
+        [userId]
+      ),
+      query(
+        `SELECT COUNT(*) FILTER (
+                 WHERE status IN ('new', 'retry_scheduled', 'callback_scheduled', 'in_progress', 'locked')
+               )::int AS active_leads
+         FROM leads
+         WHERE assigned_to = $1`,
+        [userId]
+      ),
+      query(
+        `SELECT
+           CASE WHEN created_at >= DATE_TRUNC('week', CURRENT_DATE::timestamp)
+             THEN 'this_week' ELSE 'last_week' END AS period,
+           COUNT(*)::int AS calls,
+           COUNT(*) FILTER (WHERE status = 'converted')::int AS converted
+         FROM attempts
+         WHERE user_id = $1
+           AND created_at >= DATE_TRUNC('week', CURRENT_DATE::timestamp) - INTERVAL '1 week'
+           AND created_at < DATE_TRUNC('week', CURRENT_DATE::timestamp) + INTERVAL '1 week'
+         GROUP BY period`,
+        [userId]
+      ),
+      query(
+        `WITH hourly AS (
+           SELECT EXTRACT(HOUR FROM created_at)::int AS hour,
+                  COUNT(*)::int AS calls,
+                  COALESCE(AVG(call_duration_seconds) FILTER (WHERE call_duration_seconds > 0), 0)::int AS average_call_seconds
+           FROM attempts
+           WHERE user_id = $1
+             AND DATE(created_at AT TIME ZONE 'Asia/Karachi') =
+               (NOW() AT TIME ZONE 'Asia/Karachi')::date
+           GROUP BY EXTRACT(HOUR FROM created_at)
+         )
+         SELECT hours.hour, COALESCE(hourly.calls, 0)::int AS calls,
+                COALESCE(hourly.average_call_seconds, 0)::int AS average_call_seconds
+         FROM generate_series(0, 23) AS hours(hour)
+         LEFT JOIN hourly ON hourly.hour = hours.hour
+         ORDER BY hours.hour`,
+        [userId]
+      ),
+      query(
+        `SELECT id, reason, reason_detail, paused_at, resumed_at,
+           GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (
+             COALESCE(resumed_at, CURRENT_TIMESTAMP::timestamp) -
+             GREATEST(paused_at, CURRENT_DATE::timestamp)
+           ))))::int AS duration_seconds
+         FROM agent_pauses
+         WHERE user_id = $1
+           AND (paused_at >= CURRENT_DATE::timestamp OR resumed_at IS NULL)
+         ORDER BY paused_at DESC`,
+        [userId]
+      ),
+      query(
+        `SELECT a.id, a.status, LEFT(a.note, 240) AS note, a.call_duration_seconds, a.created_at,
+                l.name AS lead_name, l.city
+         FROM attempts a
+         JOIN leads l ON l.id = a.lead_id
+         WHERE a.user_id = $1
+         ORDER BY a.created_at DESC
+         LIMIT 10`,
+        [userId]
+      )
+    ]);
+
+    res.json({
+      summary: summary.rows[0],
+      activity: activity.rows,
+      statusBreakdown: statusBreakdown.rows,
+      activeLeads: assignedLeads.rows[0].active_leads,
+      weeklyComparison: weeklyComparison.rows,
+      hourlyActivity: hourlyActivity.rows,
+      pauses: pauses.rows,
+      recentActivity: recentActivity.rows
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/my-goal", requireRole("agent"), async (req, res) => {
+  try {
+    const key = `agent_daily_call_goal:${req.user.id}`;
+    const { rows } = await query("SELECT value FROM settings WHERE key = $1", [key]);
+    const dailyCallGoal = rows.length ? Number(rows[0].value) : null;
+    if (dailyCallGoal !== null && (!Number.isSafeInteger(dailyCallGoal) || dailyCallGoal < 1 || dailyCallGoal > 100000)) {
+      return res.status(500).json({ error: "Your saved daily call goal is invalid. Please contact an administrator." });
+    }
+    res.json({ dailyCallGoal });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put("/my-goal", requireRole("agent"), async (req, res) => {
+  const dailyCallGoal = req.body?.dailyCallGoal;
+  if (!Number.isSafeInteger(dailyCallGoal) || dailyCallGoal < 1 || dailyCallGoal > 100000) {
+    return res.status(400).json({ error: "Daily call goal must be a whole number from 1 to 100000." });
+  }
+  try {
+    const key = `agent_daily_call_goal:${req.user.id}`;
+    await query(
+      `INSERT INTO settings (key, value, updated_at)
+       VALUES ($1, $2, CURRENT_TIMESTAMP)
+       ON CONFLICT (key) DO UPDATE
+       SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+      [key, String(dailyCallGoal)]
+    );
+    res.json({ dailyCallGoal });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -154,6 +324,82 @@ router.get("/retry-due", async (req, res) => {
       [user.id]
     );
     res.json({ retryLeads: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/callback-reminders", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
+  try {
+    const user = req.user;
+    const { rows } = await query(
+      `SELECT l.id, l.phone, l.name, l.city, l.attempts, c.name as campaign_name,
+              a.note as callback_reason, a.callback_at,
+              (DATE(a.callback_at) = (NOW() AT TIME ZONE 'Asia/Karachi')::date) AS is_due_today,
+              (a.callback_at < (NOW() AT TIME ZONE 'Asia/Karachi')) AS is_overdue
+       FROM leads l
+       LEFT JOIN campaigns c ON l.campaign_id = c.id
+       JOIN LATERAL (
+         SELECT status, callback_at, note
+         FROM attempts
+         WHERE lead_id = l.id
+         ORDER BY created_at DESC
+         LIMIT 1
+       ) a ON true
+       WHERE l.assigned_to = $1
+         AND l.status = 'callback_scheduled'
+         AND a.status = 'callback'
+         AND a.callback_at >= (NOW() AT TIME ZONE 'Asia/Karachi') - INTERVAL '2 days'
+         AND a.callback_at <= (NOW() AT TIME ZONE 'Asia/Karachi') + INTERVAL '2 days'
+       ORDER BY
+         CASE
+           WHEN DATE(a.callback_at) = (NOW() AT TIME ZONE 'Asia/Karachi')::date THEN 0
+           WHEN a.callback_at < (NOW() AT TIME ZONE 'Asia/Karachi') THEN 1
+           ELSE 2
+         END ASC,
+         a.callback_at ASC
+       `,
+      [user.id]
+    );
+    res.json({ callbackLeads: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/follow-ups", requireRole("super_admin", "manager", "team_leader", "agent", "auditor", "hr"), async (req, res) => {
+  try {
+    const user = req.user;
+    let sql = `
+      SELECT l.id, l.phone, l.name, l.city, l.attempts, l.status,
+             a.note AS callback_reason, a.callback_at,
+             u.name AS agent_name,
+             (a.callback_at < (NOW() AT TIME ZONE 'Asia/Karachi')) AS is_overdue
+      FROM leads l
+      JOIN LATERAL (
+        SELECT status, callback_at, note
+        FROM attempts
+        WHERE lead_id = l.id
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) a ON true
+      LEFT JOIN users u ON u.id = l.assigned_to
+      WHERE l.status = 'callback_scheduled'
+        AND a.status = 'callback'
+    `;
+    const params = [];
+
+    if (user.role === "agent") {
+      params.push(user.id);
+      sql += ` AND l.assigned_to = $${params.length}`;
+    } else if (user.role !== "super_admin" && user.branch_id) {
+      params.push(user.branch_id);
+      sql += ` AND l.branch_id = $${params.length}`;
+    }
+
+    sql += " ORDER BY a.callback_at ASC, l.created_at ASC";
+    const { rows } = await query(sql, params);
+    res.json({ followUps: rows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

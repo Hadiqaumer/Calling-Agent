@@ -3,8 +3,9 @@ const bcrypt = require("bcryptjs");
 const { query } = require("../db/postgres");
 const config = require("../config");
 const { validatePassword } = require("../utils/security");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { authenticate, requireRole, clearUserSessionCache } = require("../middleware/auth");
 const router = express.Router();
+const validRoles = new Set(["super_admin", "manager", "team_leader", "agent", "auditor", "hr"]);
 
 router.use(authenticate);
 
@@ -25,6 +26,7 @@ router.get("/", requireRole("super_admin", "manager", "team_leader", "auditor"),
 router.post("/", requireRole("super_admin"), async (req, res) => {
   const { name, email, password, role, branch_id } = req.body;
   if (!name || !email || !password || !role) return res.status(400).json({ error: "All fields required" });
+  if (!validRoles.has(role)) return res.status(400).json({ error: "Invalid user role" });
 
   const errors = validatePassword(password);
   if (errors.length > 0) return res.status(400).json({ error: errors.join(", ") });
@@ -44,6 +46,7 @@ router.post("/", requireRole("super_admin"), async (req, res) => {
 
 router.put("/:id", requireRole("super_admin"), async (req, res) => {
   const { name, email, role, active, password, branch_id } = req.body;
+  if (role && !validRoles.has(role)) return res.status(400).json({ error: "Invalid user role" });
   const updates = [];
   const params = [];
   let idx = 1;
@@ -65,6 +68,7 @@ router.put("/:id", requireRole("super_admin"), async (req, res) => {
 
   try {
     const { rowCount } = await query(`UPDATE users SET ${updates.join(", ")} WHERE id = $${idx}`, params);
+    clearUserSessionCache(req.params.id);
     res.json({ updated: rowCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -74,6 +78,7 @@ router.put("/:id", requireRole("super_admin"), async (req, res) => {
 router.delete("/:id", requireRole("super_admin"), async (req, res) => {
   try {
     const { rowCount } = await query("DELETE FROM users WHERE id = $1", [req.params.id]);
+    clearUserSessionCache(req.params.id);
     res.json({ deleted: rowCount });
   } catch (err) {
     res.status(500).json({ error: err.message });

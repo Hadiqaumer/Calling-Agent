@@ -1,0 +1,73 @@
+<section id="settingsView" class="view">
+  <section class="panel personal-settings-section">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Account</p>
+        <h3>Profile details</h3>
+      </div>
+    </div>
+    <form id="agentProfileForm" class="personal-settings-form">
+      <label class="field">
+        <span>Name</span>
+        <input id="agentProfileName" type="text" minlength="2" maxlength="100" autocomplete="name" required>
+      </label>
+      <label class="field">
+        <span>Email address</span>
+        <input id="agentProfileEmail" type="email" maxlength="254" autocomplete="email" required>
+      </label>
+      <button type="submit" class="primary">Save profile</button>
+    </form>
+  </section>
+
+  <section class="panel personal-settings-section">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Security</p>
+        <h3>Change password</h3>
+      </div>
+    </div>
+    <form id="agentPasswordForm" class="personal-settings-form">
+      <label class="field">
+        <span>Current password</span>
+        <input id="agentCurrentPassword" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>New password</span>
+        <input id="agentNewPassword" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <p class="result-text">Use at least 8 characters, including uppercase, lowercase, a number, and a special character. You will need to sign in again after changing it.</p>
+      <button type="submit" class="primary">Change password</button>
+    </form>
+  </section>
+
+  <section class="panel personal-settings-section">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Personalize</p>
+        <h3>Preferences</h3>
+      </div>
+    </div>
+    <form id="agentPreferencesForm" class="personal-settings-form">
+      <label class="field">
+        <span>Color theme</span>
+        <select id="agentPreferenceTheme">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="agent-preference-toggle">
+        <input id="agentPreferenceSound" type="checkbox">
+        <span>Play a short sound with app notifications</span>
+      </label>
+      <label class="field">
+        <span>Page to open after sign-in</span>
+        <select id="agentPreferenceLanding">
+          <option value="dashboard">My Dashboard</option>
+          <option value="agentDesk">Agent Desk</option>
+        </select>
+        <small>Changes to the start page apply the next time you sign in.</small>
+      </label>
+      <button type="submit" class="primary">Save preferences</button>
+    </form>
+  </section>
+</section>

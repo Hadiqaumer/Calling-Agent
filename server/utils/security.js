@@ -17,20 +17,29 @@ function getClientIp(req) {
   return req.socket.remoteAddress;
 }
 
+const IP_CACHE_TTL_MS = 30 * 1000;
+let ipCache = { ips: null, expiresAt: 0 };
+
+function invalidateIpCache() {
+  ipCache = { ips: null, expiresAt: 0 };
+}
+
 async function isIpAllowed(ip) {
   const envIps = process.env.ALLOWED_IPS;
   if (!envIps || envIps.trim() === "") return true;
   const allowed = envIps.split(",").map(s => s.trim());
   if (allowed.includes(ip)) return true;
 
-  const { rows } = await query("SELECT ip_address FROM ip_whitelist WHERE active = true");
-  const dbIps = rows.map(r => r.ip_address);
-  if (dbIps.length === 0) return true;
-  return dbIps.includes(ip);
+  if (!ipCache.ips || ipCache.expiresAt <= Date.now()) {
+    const { rows } = await query("SELECT ip_address FROM ip_whitelist WHERE active = true");
+    ipCache = { ips: rows.map(r => r.ip_address), expiresAt: Date.now() + IP_CACHE_TTL_MS };
+  }
+  if (ipCache.ips.length === 0) return true;
+  return ipCache.ips.includes(ip);
 }
 
 function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-module.exports = { validatePassword, getClientIp, isIpAllowed, hashToken };
+module.exports = { validatePassword, getClientIp, isIpAllowed, invalidateIpCache, hashToken };

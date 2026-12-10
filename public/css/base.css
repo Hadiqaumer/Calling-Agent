@@ -1,0 +1,199 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: linear-gradient(135deg, #dff3e9 0%, #e8e0f7 55%, #fdebe3 100%) fixed;
+  color: var(--ink);
+  font-family: Inter, Segoe UI, Arial, sans-serif;
+  font-size: 14px;
+}
+
+button, input, select, textarea { font: inherit; }
+
+button {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 8px 16px;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+button:hover {
+  border-color: #b49bea;
+  background: #f8f7fc;
+}
+
+button.primary {
+  background: linear-gradient(135deg, #8b5fcf 0%, #7347b8 100%);
+  border-color: var(--primary-dark);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 8px 20px -8px rgba(115, 71, 184, 0.55);
+}
+
+button.primary:hover {
+  background: linear-gradient(135deg, #7347b8 0%, #5e379e 100%);
+  border-color: #5e379e;
+}
+
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+button.small {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.full { width: 100%; }
+
+:root[data-theme="dark"] body {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(68, 91, 145, 0.17), transparent 42%),
+    linear-gradient(145deg, #0c1422 0%, #101a2a 52%, #111a28 100%) fixed;
+}
+
+:root[data-theme="dark"] button:not(.primary):not(.danger),
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .field select,
+:root[data-theme="dark"] .field textarea,
+:root[data-theme="dark"] .button-row input,
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background-color: var(--soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] button:not(.primary):not(.danger):hover {
+  background: #26364c;
+  border-color: #425570;
+}
+
+:root[data-theme="dark"] button.primary {
+  background: linear-gradient(135deg, #536bbd 0%, #40539c 100%);
+  border-color: #536bbd;
+  color: #fff;
+  box-shadow: 0 8px 20px -8px rgba(64, 83, 156, 0.55);
+}
+
+:root[data-theme="dark"] button.primary:hover {
+  background: linear-gradient(135deg, #5b75ca 0%, #485da9 100%);
+  border-color: #5b75ca;
+}
+
+:root[data-theme="dark"] button.danger {
+  background: #a7374e;
+  border-color: #a7374e;
+  color: #fff;
+}
+
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: #8797ad;
+  opacity: 1;
+}
+
+:root[data-theme="dark"] option {
+  background: #151f30;
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .field input:focus,
+:root[data-theme="dark"] .field select:focus,
+:root[data-theme="dark"] .field textarea:focus,
+:root[data-theme="dark"] .button-row input:focus {
+  box-shadow: 0 0 0 3px rgba(145, 167, 255, 0.2);
+}
+
+h2 { font-size: 30px; letter-spacing: 0; }
+h3 { font-size: 19px; letter-spacing: 0; }
+
+.eyebrow {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 42px !important; }
+.pass-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(0, 0, 0, 0.04);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  color: #555;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  min-height: auto;
+  z-index: 2;
+}
+.pass-toggle:hover { background: rgba(0, 0, 0, 0.1); }
+
+.field input, .field select, .field textarea, .button-row input, .upload-zone input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 11px 12px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.field input:focus, .field select:focus, .field textarea:focus, .button-row input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(139, 95, 207, 0.16);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.no-select { user-select: none; }
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--line);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 20px auto;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -1,8 +1,19 @@
 const express = require("express");
-const { query } = require("../db/postgres");
+const { query, getClient } = require("../db/postgres");
 const { authenticate, requireRole } = require("../middleware/auth");
 const { getClientIp } = require("../utils/security");
 const router = express.Router();
+const callbackFollowUpStatuses = new Set([
+  "not_answered",
+  "busy",
+  "callback",
+  "interested",
+  "not_interested",
+  "wrong_number",
+  "do_not_call",
+  "converted"
+]);
+const interestTags = new Set(["interested", "need_to_think", "price_concern"]);
 
 function emit(io, event, data) {
   if (io) io.emit(event, data);
@@ -22,12 +33,70 @@ async function addAlert(severity, userId, message) {
   );
 }
 
+function parseCallbackDate(value) {
+  const match = typeof value === "string"
+    ? value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/)
+    : null;
+  if (!match) return null;
+
+  const [, year, month, day, hour, minute] = match;
+  const calendarDate = new Date(Date.UTC(+year, +month - 1, +day, +hour, +minute));
+  const validCalendarDate = calendarDate.getUTCFullYear() === +year
+    && calendarDate.getUTCMonth() === +month - 1
+    && calendarDate.getUTCDate() === +day
+    && calendarDate.getUTCHours() === +hour
+    && calendarDate.getUTCMinutes() === +minute;
+  const callbackInstant = new Date(`${value}:00+05:00`);
+  if (!validCalendarDate || Number.isNaN(callbackInstant.getTime()) || callbackInstant <= new Date()) return null;
+
+  return `${value.replace("T", " ")}:00`;
+}
+
+function makeOfferLocationKey(building, zoneName, category) {
+  return JSON.stringify([building, zoneName, category].map(value =>
+    String(value || "").trim().toLowerCase()
+  ));
+}
+
+const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 router.use(authenticate);
 
 router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
   const user = req.user;
-  const { lead_id, status, name, note, callback_at, area, zone_name, already_package, package_name } = req.body;
+  const {
+    lead_id, status, name, email, note, callback_at, area, zone_name,
+    location_category, offer_id, already_package, interest_tag
+  } = req.body;
   if (!lead_id || !status) return res.status(400).json({ error: "lead_id and status required" });
+  if (interest_tag !== undefined && interest_tag !== null &&
+      (typeof interest_tag !== "string" || (interest_tag !== "" && !interestTags.has(interest_tag)))) {
+    return res.status(400).json({ error: "Choose a valid customer interest tag" });
+  }
+  const normalizedInterestTag = typeof interest_tag === "string" && interest_tag ? interest_tag : null;
+
+  if (email !== undefined && email !== null && typeof email !== "string") {
+    return res.status(400).json({ error: "Customer email must be text" });
+  }
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (normalizedEmail && (
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  )) {
+    return res.status(400).json({ error: "Enter a valid customer email address" });
+  }
+
+  const normalizedNote = typeof note === "string" ? note.trim() : "";
+  let callbackDate = null;
+  if (status === "callback") {
+    if (!callback_at || !normalizedNote) {
+      return res.status(400).json({ error: "Callback date/time and reason are required" });
+    }
+    callbackDate = parseCallbackDate(callback_at);
+    if (!callbackDate) {
+      return res.status(400).json({ error: "Callback date/time must be in the future" });
+    }
+  }
 
   try {
     const { rows: leadRows } = await query(
@@ -36,6 +105,28 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
     );
     if (leadRows.length === 0) return res.status(403).json({ error: "Lead not locked by you" });
     const lead = leadRows[0];
+    let selectedOffer = null;
+    if (offer_id) {
+      if (typeof offer_id !== "string" || !offerIdPattern.test(offer_id)) {
+        return res.status(400).json({ error: "Invalid offer id" });
+      }
+      if (!area || typeof area !== "string") {
+        return res.status(400).json({ error: "Select a location before choosing an offer" });
+      }
+      const locationKey = makeOfferLocationKey(area, zone_name, location_category);
+      const { rows: offerRows } = await query(
+        `SELECT id, offer_name, price, discount_details
+         FROM location_offers
+         WHERE id = $1 AND location_key = $2 AND active = true
+           AND (valid_from IS NULL OR valid_from <= CURRENT_DATE)
+           AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)`,
+        [offer_id, locationKey]
+      );
+      if (!offerRows.length) {
+        return res.status(400).json({ error: "The selected offer is no longer available for this location" });
+      }
+      selectedOffer = offerRows[0];
+    }
 
     // Calculate call duration from lead call_start_at
     let callDurationSeconds = 0;
@@ -84,7 +175,7 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
       case "callback":
         newStatus = "callback_scheduled";
         assignedTo = user.id;
-        visibleAt = callback_at ? new Date(callback_at) : new Date(Date.now() + 60 * 60 * 1000);
+        visibleAt = callbackDate;
         break;
       case "interested":
         newStatus = "interested";   // interested hi rakho taake Enquiry page mein dikhay
@@ -112,13 +203,45 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
 
     await query(
       `UPDATE leads SET status = $1, assigned_to = $2, locked_by = NULL, locked_until = NULL,
-       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL, area = COALESCE($6, area), zone_name = COALESCE($7, zone_name), already_package = COALESCE($8, already_package), package_name = COALESCE($9, package_name), name = COALESCE($10, name) WHERE id = $5`,
-      [newStatus, assignedTo, note || "", visibleAt, lead_id, area || null, zone_name || null, already_package || null, package_name || null, name || null]
+       revealed = false, last_note = $3, attempts = attempts + 1, visible_at = $4, call_start_at = NULL,
+       area = COALESCE($6, area),
+       zone_name = CASE WHEN $6 IS NOT NULL THEN NULLIF($7, '') ELSE zone_name END,
+       already_package = COALESCE($8, already_package),
+       package_name = $9,
+       name = COALESCE($10, name),
+       location_category = CASE WHEN $6 IS NOT NULL THEN NULLIF($11, '') ELSE location_category END,
+       offer_id = $12,
+       packages_detail = $13,
+       email = COALESCE($14, email),
+       interest_tag = CASE WHEN $15 THEN $16 ELSE interest_tag END
+       WHERE id = $5`,
+      [
+        newStatus, assignedTo, normalizedNote, visibleAt, lead_id,
+        area || null, zone_name || "", already_package || null,
+        selectedOffer?.offer_name || null, name || null,
+        location_category || "", selectedOffer?.id || null,
+        selectedOffer
+          ? [selectedOffer.discount_details, selectedOffer.price !== null ? `Price: ${selectedOffer.price}` : ""]
+            .filter(Boolean).join(" | ").slice(0, 255) || null
+          : null,
+        normalizedEmail || null,
+        interest_tag !== undefined,
+        normalizedInterestTag
+      ]
     );
 
     await query(
-      "INSERT INTO attempts (lead_id, user_id, status, note, callback_at, call_start_at, call_duration_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-      [lead_id, user.id, status, note || "", callback_at || null, callStartAt, callDurationSeconds]
+      `INSERT INTO attempts (
+         lead_id, user_id, status, note, callback_at, call_start_at, call_duration_seconds,
+         interest_tag, offer_name, offer_price, offer_discount
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        lead_id, user.id, status, normalizedNote, callbackDate || null, callStartAt, callDurationSeconds,
+        interest_tag === undefined ? lead.interest_tag : normalizedInterestTag,
+        selectedOffer?.offer_name || null,
+        selectedOffer?.price ?? null,
+        selectedOffer?.discount_details || null
+      ]
     );
 
     await logAudit(user.id, "status_submitted", lead_id, `Status: ${status}`, getClientIp(req), req.headers["user-agent"]);
@@ -131,12 +254,128 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
       leadPhone: lead.phone,
       leadName: name || lead.name || "",
       area: area || lead.area || "",
-      packageName: package_name || lead.package_name || ""
+      packageName: selectedOffer?.offer_name || ""
     });
 
     res.json({ success: true, newStatus });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/callback-follow-up", requireRole("agent"), async (req, res) => {
+  const user = req.user;
+  const { lead_id, status, note, callback_at } = req.body;
+  if (!lead_id || !callbackFollowUpStatuses.has(status)) {
+    return res.status(400).json({ error: "A valid lead and status are required" });
+  }
+
+  const normalizedNote = typeof note === "string" ? note.trim() : "";
+  let callbackDate = null;
+  if (status === "callback") {
+    if (!normalizedNote || !callback_at) {
+      return res.status(400).json({ error: "Callback date/time and reason are required" });
+    }
+    callbackDate = parseCallbackDate(callback_at);
+    if (!callbackDate) return res.status(400).json({ error: "Callback date/time must be in the future" });
+  }
+
+  let client;
+  let transactionOpen = false;
+  try {
+    client = await getClient();
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const { rows } = await client.query(
+      `SELECT * FROM leads
+       WHERE id = $1 AND assigned_to = $2 AND status = 'callback_scheduled'
+         AND (locked_by IS NULL OR locked_until <= NOW())
+       FOR UPDATE`,
+      [lead_id, user.id]
+    );
+    if (rows.length === 0) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return res.status(409).json({ error: "This callback is no longer available to update" });
+    }
+
+    const lead = rows[0];
+    let newStatus;
+    let assignedTo = user.id;
+    let visibleAt = new Date();
+    switch (status) {
+      case "not_answered":
+      case "busy":
+        newStatus = "retry_scheduled";
+        visibleAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+        break;
+      case "callback":
+        newStatus = "callback_scheduled";
+        visibleAt = callbackDate;
+        break;
+      case "interested":
+        newStatus = "interested";
+        break;
+      case "converted":
+        newStatus = "converted";
+        break;
+      case "do_not_call":
+        newStatus = "do_not_call";
+        assignedTo = null;
+        break;
+      default:
+        newStatus = "closed";
+        assignedTo = null;
+    }
+
+    const newAttemptCount = lead.attempts + 1;
+    if (newAttemptCount >= 4 && !["converted", "do_not_call", "interested", "callback"].includes(status)) {
+      newStatus = "closed";
+      assignedTo = null;
+    }
+
+    await client.query(
+      `UPDATE leads
+       SET status = $1, assigned_to = $2, locked_by = NULL, locked_until = NULL,
+           revealed = false, last_note = $3, attempts = attempts + 1,
+           visible_at = $4, call_start_at = NULL
+       WHERE id = $5`,
+      [newStatus, assignedTo, normalizedNote, visibleAt, lead_id]
+    );
+    await client.query(
+      `INSERT INTO attempts (lead_id, user_id, status, note, callback_at, call_start_at, call_duration_seconds)
+       VALUES ($1, $2, $3, $4, $5, NULL, 0)`,
+      [lead_id, user.id, status, normalizedNote, callbackDate]
+    );
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, lead_id, detail, ip_address, user_agent)
+       VALUES ($1, 'callback_follow_up_updated', $2, $3, $4, $5)`,
+      [user.id, lead_id, `Status: ${status}`, getClientIp(req), req.headers["user-agent"]]
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+
+    emit(req.app.get("io"), "status_updated", {
+      leadId: lead_id,
+      userId: user.id,
+      agentName: user.name,
+      status,
+      newStatus,
+      leadPhone: lead.phone,
+      leadName: lead.name || ""
+    });
+    res.json({ success: true, newStatus });
+  } catch (err) {
+    if (transactionOpen) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Callback follow-up rollback failed:", rollbackError);
+      }
+    }
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (client) client.release();
   }
 });
 

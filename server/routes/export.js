@@ -7,7 +7,7 @@ router.use(authenticate);
 
 router.get("/leads", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
   const { campaign_id, status } = req.query;
-  let sql = `SELECT l.phone, l.name, l.city, l.source, l.status, l.attempts, l.last_note, c.name as campaign_name, l.created_at
+  let sql = `SELECT l.phone, l.name, l.email, l.city, l.source, l.status, l.attempts, l.last_note, c.name as campaign_name, l.created_at
              FROM leads l
              LEFT JOIN campaigns c ON l.campaign_id = c.id
              WHERE 1=1`;
@@ -22,9 +22,9 @@ router.get("/leads", requireRole("super_admin", "manager", "team_leader"), async
   try {
     const { rows } = await query(sql, params);
 
-    let csv = "phone,name,city,source,status,attempts,last_note,campaign_name,created_at\n";
+    let csv = "phone,name,email,city,source,status,attempts,last_note,campaign_name,created_at\n";
     for (const r of rows) {
-      csv += `${escapeCsv(r.phone)},${escapeCsv(r.name)},${escapeCsv(r.city)},${escapeCsv(r.source)},${escapeCsv(r.status)},${r.attempts},${escapeCsv(r.last_note)},${escapeCsv(r.campaign_name)},${r.created_at}\n`;
+      csv += `${escapeCsv(r.phone)},${escapeCsv(r.name)},${escapeCsv(r.email, true)},${escapeCsv(r.city)},${escapeCsv(r.source)},${escapeCsv(r.status)},${r.attempts},${escapeCsv(r.last_note)},${escapeCsv(r.campaign_name)},${r.created_at}\n`;
     }
 
     res.setHeader("Content-Type", "text/csv");
@@ -35,9 +35,10 @@ router.get("/leads", requireRole("super_admin", "manager", "team_leader"), async
   }
 });
 
-function escapeCsv(val) {
+function escapeCsv(val, preventFormula = false) {
   if (val == null) return "";
-  const s = String(val);
+  let s = String(val);
+  if (preventFormula && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }

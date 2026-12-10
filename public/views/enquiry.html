@@ -1,0 +1,43 @@
+<section id="leadsView" class="view">
+  <div class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Enquiry leads</p>
+        <h3>Enquiry</h3>
+      </div>
+      <div class="button-row" style="flex-wrap:wrap;gap:8px;">
+        <input type="text" id="leadSearch" placeholder="Search phone, name, city...">
+        <select id="leadStatusFilter">
+          <option value="interested" selected>Interested</option>
+          <option value="callback">Callback</option>
+          <option value="">All Enquiry</option>
+          <option value="converted">Converted</option>
+          <option value="closed">Closed</option>
+        </select>
+        <input type="date" id="leadDateFrom" title="From Date">
+        <input type="date" id="leadDateTo" title="To Date">
+        <select id="leadAgentFilter">
+          <option value="">All Agents</option>
+        </select>
+        <select id="leadsPageSize" title="Rows per page">
+          <option value="10" selected>10 / page</option>
+          <option value="20">20 / page</option>
+          <option value="30">30 / page</option>
+          <option value="40">40 / page</option>
+          <option value="50">50 / page</option>
+        </select>
+        <button class="primary" id="searchLeadsBtn">Search</button>
+        <span id="leadsCount" style="font-size:13px;color:var(--muted);align-self:center;"></span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Phone</th><th>Name</th><th>City</th><th>Area/Zone</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Agent</th><th>Date</th></tr>
+        </thead>
+        <tbody id="leadsTable"></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="leadsPagination"></div>
+  </div>
+</section>

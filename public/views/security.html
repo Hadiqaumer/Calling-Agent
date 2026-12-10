@@ -1,0 +1,73 @@
+<section id="securityView" class="view">
+  <div class="manager-layout">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Threat management</p>
+          <h3>Security Alerts</h3>
+        </div>
+      </div>
+      <div id="securityAlerts" class="alert-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Policy controls</p>
+          <h3>Exposure Limits</h3>
+        </div>
+      </div>
+      <label class="field">
+        <span>Max reveals per hour per agent</span>
+        <input id="maxRevealLimit" type="number" min="1" value="80">
+      </label>
+      <label class="toggle">
+        <input id="copyToggle" type="checkbox" checked>
+        <span>Allow one-number copy button</span>
+      </label>
+      <button id="savePolicyBtn" class="primary">Save Policy</button>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">2FA Security</p>
+        <h3>Two-Factor Authentication</h3>
+      </div>
+    </div>
+    <div id="twoFASection">
+      <p id="twoFAStatus" style="color:var(--muted);margin-bottom:14px;">Loading...</p>
+      <div class="button-row">
+        <button id="setup2FABtn" class="primary">Setup 2FA</button>
+        <button id="disable2FABtn" class="danger" style="display:none;">Disable 2FA</button>
+      </div>
+      <div id="twoFASetupArea" style="display:none;margin-top:14px;">
+        <img id="twoFAQR" class="qr-img" alt="2FA QR Code">
+        <div class="secret-box" id="twoFASecret"></div>
+        <label class="field">
+          <span>Verify Code</span>
+          <input type="text" id="twoFAVerifyCode" placeholder="123456" maxlength="6">
+        </label>
+        <button id="enable2FABtn" class="primary">Enable 2FA</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Audit trail</p>
+        <h3>Recent Lead Access</h3>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Time</th><th>User</th><th>Action</th><th>Lead</th><th>Detail</th></tr>
+        </thead>
+        <tbody id="auditTable"></tbody>
+      </table>
+    </div>
+  </section>
+</section>

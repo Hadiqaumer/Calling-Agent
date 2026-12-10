@@ -3,16 +3,20 @@ const http = require("http");
 const https = require("https");
 const path = require("path");
 const fs = require("fs");
+const zlib = require("zlib");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
 const { Server } = require("socket.io");
+const jwt = require("jsonwebtoken");
 
 const config = require("./config");
 const { runMigrations } = require("./db/migrations");
+const { query } = require("./db/postgres");
 const { seed } = require("./db/seed");
 const { scheduleBackups } = require("./utils/backup");
+const { hashToken } = require("./utils/security");
 
 const authRoutes = require("./routes/auth");
 const userRoutes = require("./routes/users");
@@ -28,8 +32,15 @@ const ipWhitelistRoutes = require("./routes/ip-whitelist");
 const reportRoutes = require("./routes/reports");
 const branchRoutes = require("./routes/branches");
 const areaRoutes = require("./routes/areas");
+const enquiriesRoutes = require("./routes/enquiries");
+const feedCategoryRoutes = require("./routes/feed-categories");
+const offerRoutes = require("./routes/offers");
+const agentPauseRoutes = require("./routes/agent-pauses");
+const personalNotesRoutes = require("./routes/personal-notes");
+const personalRemindersRoutes = require("./routes/personal-reminders");
 const { checkIpWhitelist } = require("./middleware/auth");
 const { sendEodReport, sendMissedEodReportIfNeeded } = require("./utils/email");
+const { notifyOverdueCallbacks } = require("./utils/callbacks");
 const cron = require("node-cron");
 
 const app = express();
@@ -40,17 +51,39 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "cdn.socket.io", "cdn.jsdelivr.net"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'", "ws:", "wss:"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "cdn.socket.io", "cdn.jsdelivr.net", "https://unpkg.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      imgSrc: ["'self'", "data:", "blob:", "https://api.maptiler.com"],
+      connectSrc: ["'self'", "ws:", "wss:", "https://api.maptiler.com"],
       upgradeInsecureRequests: null
     }
   }
 }));
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
-app.use(morgan(config.env === "production" ? "combined" : "dev"));
+if (config.env !== "production") {
+  app.use(morgan("dev"));
+}
+
+// Lightweight gzip compression for JSON responses >= 1KB
+app.use((req, res, next) => {
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    const accept = req.headers["accept-encoding"] || "";
+    if (!accept.includes("gzip")) return origJson(body);
+    const json = JSON.stringify(body);
+    if (typeof json !== "string" || json.length < 1024) return origJson(body);
+    zlib.gzip(json, { level: 1 }, (err, compressed) => {
+      if (err || res.headersSent) return origJson(body);
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.send(compressed);
+    });
+    return res;
+  };
+  next();
+});
 
 // Rate limiting - per user (JWT) so multiple agents behind same IP don't block each other
 function getRateLimitKey(req) {
@@ -97,19 +130,25 @@ app.use("/api/ip-whitelist", ipWhitelistRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/branches", branchRoutes);
 app.use("/api/areas", areaRoutes);
+app.use("/api/offers", offerRoutes);
+app.use("/api/agent-pauses", agentPauseRoutes);
+app.use("/api/personal-notes", personalNotesRoutes);
+app.use("/api/personal-reminders", personalRemindersRoutes);
+app.use("/api/enquiries", enquiriesRoutes);
+app.use("/api/feed-categories", feedCategoryRoutes);
 
 // Health check
 app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString(), env: config.env });
 });
 
-// Static files - no cache for JS/CSS/HTML so updates are always picked up
+// Static files - ETag + short revalidated cache for fast repeat loads (?v= handles updates)
 app.use(express.static(path.join(__dirname, "../public"), {
-  etag: false,
-  lastModified: false,
+  etag: true,
+  lastModified: true,
   setHeaders(res, filePath) {
     if (filePath.endsWith(".js") || filePath.endsWith(".css") || filePath.endsWith(".html")) {
-      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
     }
   }
 }));
@@ -154,10 +193,47 @@ async function start() {
   const io = new Server(server, { cors: { origin: "*" } });
   app.set("io", io);
 
+  io.use(async (socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string" || !token) {
+      return next(new Error("Unauthorized"));
+    }
+
+    try {
+      jwt.verify(token, config.jwt.secret);
+    } catch {
+      return next(new Error("Unauthorized"));
+    }
+
+    try {
+      const { rows } = await query(
+        `SELECT u.id, u.role
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.revoked = false
+           AND s.expires_at > NOW() AND u.active = true`,
+        [hashToken(token)]
+      );
+      if (!rows.length) return next(new Error("Unauthorized"));
+      socket.data.user = rows[0];
+      next();
+    } catch (error) {
+      console.error("Socket authentication failed:", error);
+      next(new Error("Socket authentication failed"));
+    }
+  });
+
   io.on("connection", (socket) => {
+    socket.join(`role:${socket.data.user.role}`);
     console.log("Client connected:", socket.id);
     socket.on("disconnect", () => console.log("Client disconnected:", socket.id));
   });
+
+  const checkOverdueCallbacks = () => notifyOverdueCallbacks(io).catch((err) => {
+    console.error("Overdue callback notification check failed:", err);
+  });
+  checkOverdueCallbacks();
+  cron.schedule("* * * * *", checkOverdueCallbacks);
 
   server.listen(config.port, '0.0.0.0', () => {
     console.log(`LeadGuard Server running at http${config.https.enabled ? 's' : ''}://localhost:${config.port}/`);

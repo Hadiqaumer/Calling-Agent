@@ -3,6 +3,28 @@ const config = require("../config");
 const { query } = require("../db/postgres");
 const { getClientIp, isIpAllowed, hashToken } = require("../utils/security");
 
+const SESSION_CACHE_TTL_MS = 15 * 1000;
+const LAST_ACTIVE_THROTTLE_MS = 60 * 1000;
+const MAX_CACHE_SIZE = 500;
+const sessionCache = new Map();
+
+function invalidateSessionCache(tokenHash) {
+  if (tokenHash) sessionCache.delete(tokenHash);
+}
+
+function clearUserSessionCache(userId) {
+  for (const [key, entry] of sessionCache.entries()) {
+    if (entry.user.id === userId) sessionCache.delete(key);
+  }
+}
+
+function touchSessionLastActive(sessionId, cachedEntry) {
+  const now = Date.now();
+  if (cachedEntry && now - cachedEntry.lastActiveUpdatedAt < LAST_ACTIVE_THROTTLE_MS) return;
+  if (cachedEntry) cachedEntry.lastActiveUpdatedAt = now;
+  query("UPDATE sessions SET last_active_at = NOW() WHERE id = $1", [sessionId]).catch(() => {});
+}
+
 function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) {
@@ -12,10 +34,22 @@ function authenticate(req, res, next) {
   const token = authHeader.slice(7);
 
   try {
-    const decoded = jwt.verify(token, config.jwt.secret);
+    jwt.verify(token, config.jwt.secret);
 
-    // Check session in database (revoked? expired?)
     const tokenHash = hashToken(token);
+    const cached = sessionCache.get(tokenHash);
+    if (cached && cached.cacheExpiresAt > Date.now()) {
+      if (cached.sessionExpiresAt <= Date.now()) {
+        sessionCache.delete(tokenHash);
+      } else {
+        touchSessionLastActive(cached.sessionId, cached);
+        req.user = cached.user;
+        req.sessionId = cached.sessionId;
+        req.tokenHash = tokenHash;
+        return next();
+      }
+    }
+
     query(
       `SELECT s.*, u.id as uid, u.name, u.email, u.role, u.active, u.totp_enabled, u.branch_id
        FROM sessions s
@@ -32,10 +66,7 @@ function authenticate(req, res, next) {
         return res.status(401).json({ error: "Account disabled" });
       }
 
-      // Update last active
-      query("UPDATE sessions SET last_active_at = NOW() WHERE id = $1", [session.id]);
-
-      req.user = {
+      const user = {
         id: session.uid,
         name: session.name,
         email: session.email,
@@ -43,7 +74,24 @@ function authenticate(req, res, next) {
         totpEnabled: session.totp_enabled,
         branch_id: session.branch_id
       };
+
+      if (sessionCache.size >= MAX_CACHE_SIZE) {
+        sessionCache.delete(sessionCache.keys().next().value);
+      }
+
+      const entry = {
+        user,
+        sessionId: session.id,
+        sessionExpiresAt: new Date(session.expires_at).getTime(),
+        cacheExpiresAt: Date.now() + SESSION_CACHE_TTL_MS,
+        lastActiveUpdatedAt: 0
+      };
+      sessionCache.set(tokenHash, entry);
+      touchSessionLastActive(session.id, entry);
+
+      req.user = user;
       req.sessionId = session.id;
+      req.tokenHash = tokenHash;
       next();
     }).catch(err => {
       console.error("Auth DB error:", err);
@@ -77,4 +125,10 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authenticate, requireRole, checkIpWhitelist };
+module.exports = {
+  authenticate,
+  requireRole,
+  checkIpWhitelist,
+  invalidateSessionCache,
+  clearUserSessionCache
+};

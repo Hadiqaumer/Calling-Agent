@@ -1,0 +1,328 @@
+function agentDashboardCount(value) {
+  const count = Number(value);
+  return Number.isFinite(count) ? count : 0;
+}
+
+function agentDashboardDate(value, options = {}) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString(undefined, options);
+}
+
+function agentDashboardDuration(seconds) {
+  const totalSeconds = Math.max(0, agentDashboardCount(seconds));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const remainingSeconds = totalSeconds % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m${remainingSeconds ? ` ${remainingSeconds}s` : ""}`;
+  return `${totalSeconds}s`;
+}
+
+function renderAgentActivity(activity) {
+  const chart = document.querySelector("#agentActivityChart");
+  if (!chart) return;
+  const maxCalls = Math.max(1, ...activity.map(day => agentDashboardCount(day.calls)));
+  chart.innerHTML = activity.map(day => {
+    const dayValue = String(day.day).slice(0, 10);
+    const label = agentDashboardDate(`${dayValue}T12:00:00`, { weekday: "short", day: "numeric" });
+    const calls = agentDashboardCount(day.calls);
+    const converted = agentDashboardCount(day.converted);
+    return `
+      <div class="agent-activity-row">
+        <span>${escapeHtml(label)}</span>
+        <div class="agent-activity-bars">
+          <div class="agent-activity-bar calls" style="width:${Math.max(calls ? 3 : 0, calls / maxCalls * 100)}%" title="${calls} calls"></div>
+          <div class="agent-activity-bar converted" style="width:${Math.max(converted ? 3 : 0, converted / maxCalls * 100)}%" title="${converted} converted"></div>
+        </div>
+        <strong>${calls}</strong>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderAgentWeeklyComparison(rows) {
+  const container = document.querySelector("#agentWeeklyComparison");
+  if (!container) return;
+  const thisWeek = rows.find(row => row.period === "this_week") || {};
+  const lastWeek = rows.find(row => row.period === "last_week") || {};
+
+  function trend(currentValue, previousValue) {
+    const current = agentDashboardCount(currentValue);
+    const previous = agentDashboardCount(previousValue);
+    if (!previous) return current ? "New this week" : "No change";
+    const percent = Math.round(((current - previous) / previous) * 100);
+    return `${percent > 0 ? "+" : ""}${percent}% vs last week`;
+  }
+
+  container.innerHTML = [
+    ["Calls", thisWeek.calls, lastWeek.calls],
+    ["Conversions", thisWeek.converted, lastWeek.converted]
+  ].map(([label, current, previous]) => `
+    <article class="agent-weekly-item">
+      <span>${label}</span>
+      <strong>${agentDashboardCount(current)}</strong>
+      <small>${agentDashboardCount(previous)} last week · ${trend(current, previous)}</small>
+    </article>
+  `).join("");
+}
+
+function renderAgentHourlyActivity(hourlyActivity) {
+  const container = document.querySelector("#agentHourlyActivity");
+  if (!container) return;
+  const maxCalls = Math.max(1, ...hourlyActivity.map(hour => agentDashboardCount(hour.calls)));
+  container.innerHTML = hourlyActivity.map(item => {
+    const hour = agentDashboardCount(item.hour);
+    const calls = agentDashboardCount(item.calls);
+    const label = `${String(hour).padStart(2, "0")}:00`;
+    return `
+      <div class="agent-hour-slot" title="${label} · ${calls} calls" aria-label="${label}: ${calls} calls">
+        <div class="agent-hour-bar" style="height:${Math.max(calls ? 3 : 0, calls / maxCalls * 100)}%"></div>
+        ${hour % 6 === 0 ? `<span>${String(hour).padStart(2, "0")}</span>` : ""}
+      </div>
+    `;
+  }).join("");
+}
+
+function renderAgentPauseSummary(pauses) {
+  const container = document.querySelector("#agentPauseSummary");
+  if (!container) return;
+  if (!pauses.length) {
+    container.innerHTML = '<p class="result-text">No breaks or pauses recorded today.</p>';
+    return;
+  }
+
+  const labels = {
+    break: "Break",
+    meal: "Meal / lunch",
+    prayer: "Prayer",
+    meeting: "Meeting / training",
+    technical_issue: "Technical issue",
+    personal: "Personal",
+    other: "Other"
+  };
+  const totalSeconds = pauses.reduce((total, pause) => total + agentDashboardCount(pause.duration_seconds), 0);
+  container.innerHTML = `
+    <p class="agent-pause-total">Total pause time: <strong>${agentDashboardDuration(totalSeconds)}</strong></p>
+    ${pauses.map(pause => `
+      <article class="agent-dashboard-item">
+        <div>
+          <strong>${escapeHtml(labels[pause.reason] || pause.reason || "Pause")}</strong>
+          <span>${escapeHtml(pause.reason_detail || (pause.resumed_at ? "Completed" : "Currently active"))}</span>
+        </div>
+        <div class="agent-dashboard-item-meta">
+          <span>${escapeHtml(agentDashboardDuration(pause.duration_seconds))}${pause.resumed_at ? "" : " · Active"}</span>
+          <time>${escapeHtml(agentDashboardDate(pause.paused_at, { hour: "numeric", minute: "2-digit" }))}</time>
+        </div>
+      </article>
+    `).join("")}
+  `;
+}
+
+function renderAgentRecentActivity(recentActivity) {
+  const container = document.querySelector("#agentRecentActivity");
+  if (!container) return;
+  if (!recentActivity.length) {
+    container.innerHTML = '<p class="result-text">No calls have been completed yet.</p>';
+    return;
+  }
+
+  container.innerHTML = recentActivity.map(item => `
+    <article class="agent-timeline-item">
+      <span class="agent-timeline-dot" aria-hidden="true"></span>
+      <div>
+        <div class="agent-timeline-heading">
+          <strong>${escapeHtml(item.lead_name || "Customer")}</strong>
+          <span>${escapeHtml(String(item.status || "unknown").replace(/_/g, " "))}</span>
+        </div>
+        <p>${escapeHtml(item.note || "No call note")}</p>
+        <small>${escapeHtml(agentDashboardDate(item.created_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))} · ${escapeHtml(agentDashboardDuration(item.call_duration_seconds))}</small>
+      </div>
+    </article>
+  `).join("");
+}
+
+function renderAgentStatusBreakdown(statusBreakdown) {
+  const container = document.querySelector("#agentStatusBreakdown");
+  if (!container) return;
+  if (!statusBreakdown.length) {
+    container.innerHTML = '<p class="result-text">No call outcomes recorded in the last seven days.</p>';
+    return;
+  }
+
+  const maxCount = Math.max(1, ...statusBreakdown.map(item => agentDashboardCount(item.count)));
+  container.innerHTML = statusBreakdown.map(item => {
+    const count = agentDashboardCount(item.count);
+    const label = String(item.status || "unknown").replace(/_/g, " ");
+    return `
+      <div class="agent-status-row">
+        <span>${escapeHtml(label)}</span>
+        <div class="agent-status-track"><div style="width:${count / maxCount * 100}%"></div></div>
+        <strong>${count}</strong>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderAgentCallbacks(callbackLeads) {
+  const container = document.querySelector("#agentDashboardCallbacks");
+  if (!container) return;
+  if (!callbackLeads.length) {
+    container.innerHTML = '<p class="result-text">No callbacks due in the next two days.</p>';
+    return;
+  }
+
+  container.innerHTML = callbackLeads.map(lead => {
+    const status = lead.is_overdue ? "Overdue" : lead.is_due_today ? "Due today" : "Upcoming";
+    return `
+      <article class="agent-dashboard-item">
+        <div>
+          <strong>${escapeHtml(lead.name || "Customer")}</strong>
+          <span>${escapeHtml(lead.phone || "")}</span>
+          <p>${escapeHtml(lead.callback_reason || "No reason recorded")}</p>
+        </div>
+        <div class="agent-dashboard-item-meta">
+          <span class="${lead.is_overdue ? "overdue" : ""}">${status}</span>
+          <time>${escapeHtml(agentDashboardDate(lead.callback_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</time>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderAgentRetries(retryLeads) {
+  const container = document.querySelector("#agentDashboardRetries");
+  if (!container) return;
+  if (!retryLeads.length) {
+    container.innerHTML = '<p class="result-text">No retry calls are due right now.</p>';
+    return;
+  }
+
+  container.innerHTML = retryLeads.map(lead => `
+    <article class="agent-dashboard-item">
+      <div>
+        <strong>${escapeHtml(lead.name || "Customer")}</strong>
+        <span>${escapeHtml(lead.phone || "")}</span>
+        <p>${escapeHtml(lead.last_status ? `Last status: ${String(lead.last_status).replace(/_/g, " ")}` : "Ready for another call")}</p>
+      </div>
+      <div class="agent-dashboard-item-meta">
+        <span>${agentDashboardCount(lead.attempts)} attempts</span>
+        <time>${escapeHtml(agentDashboardDate(lead.visible_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</time>
+      </div>
+    </article>
+  `).join("");
+}
+
+function renderAgentDailyGoal(dailyCallGoal, callsToday) {
+  const goalText = document.querySelector("#agentDailyGoalText");
+  const progress = document.querySelector("#agentDailyGoalProgress");
+  const input = document.querySelector("#agentDailyGoalInput");
+  const progressBar = document.querySelector(".agent-goal-track");
+  if (!goalText || !progress || !input || !progressBar) return;
+
+  if (!dailyCallGoal) {
+    goalText.textContent = "Set a daily call target to track progress.";
+    input.value = "";
+    progress.style.width = "0%";
+    progressBar.setAttribute("aria-valuenow", "0");
+    return;
+  }
+
+  const percent = Math.min(100, Math.round(callsToday / dailyCallGoal * 100));
+  goalText.textContent = `${callsToday} of ${dailyCallGoal} calls completed (${percent}%).`;
+  input.value = dailyCallGoal;
+  progress.style.width = `${percent}%`;
+  progressBar.setAttribute("aria-valuenow", String(percent));
+}
+
+async function loadAgentDashboard() {
+  const error = document.querySelector("#agentDashboardError");
+  if (error) {
+    error.hidden = true;
+    error.textContent = "";
+  }
+
+  try {
+    const [overview, callbackData, retryData, goalData] = await Promise.all([
+      API.dashboard.myOverview(),
+      API.dashboard.callbackReminders(),
+      API.dashboard.retryDue(),
+      API.dashboard.myGoal()
+    ]);
+    const summary = overview.summary || {};
+    const callbacks = callbackData.callbackLeads || [];
+    const retries = retryData.retryLeads || [];
+    const callsToday = agentDashboardCount(summary.calls_today);
+    const convertedToday = agentDashboardCount(summary.converted_today);
+    const callbackDue = callbacks.filter(lead => lead.is_due_today || lead.is_overdue).length;
+    const conversionRate = callsToday ? `${Math.round(convertedToday / callsToday * 100)}%` : "0%";
+
+    renderMetricGrid("#agentDashboardMetrics", [
+      ["Calls today", callsToday],
+      ["Converted today", convertedToday],
+      ["Conversion rate today", conversionRate],
+      ["Average call duration", agentDashboardDuration(summary.average_call_seconds_today)],
+      ["Callbacks due", callbackDue],
+      ["Retries ready", retries.length],
+      ["Active assigned leads", agentDashboardCount(overview.activeLeads)]
+    ]);
+    renderAgentDailyGoal(goalData.dailyCallGoal, callsToday);
+    renderAgentWeeklyComparison(overview.weeklyComparison || []);
+    renderAgentActivity(overview.activity || []);
+    renderAgentStatusBreakdown(overview.statusBreakdown || []);
+    renderAgentHourlyActivity(overview.hourlyActivity || []);
+    renderAgentPauseSummary(overview.pauses || []);
+    renderAgentCallbacks(callbacks);
+    renderAgentRetries(retries);
+    renderAgentRecentActivity(overview.recentActivity || []);
+  } catch (err) {
+    if (error) {
+      error.textContent = `Could not load your dashboard: ${err.message}`;
+      error.hidden = false;
+    }
+    toast(`Could not load your dashboard: ${err.message}`, "error");
+  }
+}
+
+window.ViewControllers.agentDashboardView = {
+  init() {
+    document.querySelector("#agentDashboardName").textContent = currentUser?.name || "Agent";
+    document.querySelector("#agentDashboardDate").textContent = new Date().toLocaleDateString(undefined, {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric"
+    });
+    document.querySelector("#refreshAgentDashboard").addEventListener("click", loadAgentDashboard);
+    document.querySelector("#agentDailyGoalForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = document.querySelector("#agentDailyGoalInput");
+      const dailyCallGoal = Number(input.value);
+      if (!Number.isSafeInteger(dailyCallGoal) || dailyCallGoal < 1 || dailyCallGoal > 100000) {
+        toast("Enter a whole-number daily target from 1 to 100000 calls", "error");
+        return;
+      }
+      try {
+        await API.dashboard.updateMyGoal(dailyCallGoal);
+        toast("Daily call target saved", "success");
+        await loadAgentDashboard();
+      } catch (err) {
+        toast(`Could not save your daily target: ${err.message}`, "error");
+      }
+    });
+    document.querySelector("#agentDashboardView").addEventListener("click", async event => {
+      const nextCallButton = event.target.closest("[data-agent-dashboard-next-call]");
+      const viewButton = event.target.closest("[data-agent-dashboard-view]");
+      const targetView = nextCallButton ? "agentView" : viewButton?.dataset.agentDashboardView;
+      if (!targetView || !canAccess(targetView)) return;
+      activeView = targetView;
+      updateNav();
+      await renderView();
+      if (nextCallButton) {
+        const nextLeadButton = document.querySelector("#nextLeadBtn");
+        if (nextLeadButton && !nextLeadButton.disabled) nextLeadButton.click();
+        else toast("You already have an active lead", "info");
+      }
+    });
+  },
+  render: loadAgentDashboard
+};
