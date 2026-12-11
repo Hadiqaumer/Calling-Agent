@@ -1881,6 +1881,24 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 }
 
 /* Location Offers setup flow */
+#offersView .offer-builder { display: none !important; }
+#offersView .offers-main-heading { align-items: flex-start; }
+#offersView .offers-add-feed { white-space: nowrap; margin-left: auto; }
+#offersView .offer-actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 18px;
+}
+#offersView .offer-actionbar .dropdown { position: relative; }
+#offersView .offer-actionbar .dropdown-toggle { min-width: 138px; justify-content: space-between; }
+#offersView .offer-actionbar .dropdown-menu { z-index: 30; }
+#offersView .offer-advanced-manager { display: none; }
+#offersView #tabpanel-locations > .panel-header .panel-actions > button:not(.btnOpenLocationModal) { display: none; }
+#offersView #tabpanel-locations > .panel-header .panel-actions .btnOpenLocationModal { display: inline-flex; }
+#offersView .offer-location-results .search-result-item { width: 100%; text-align: left; }
+
 #offersView .offers-page-subtitle {
   color: var(--muted);
   font-size: 13px;
@@ -1998,6 +2016,10 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 #offersView .offer-advanced-manager[open] > summary { margin-bottom: 16px; }
 
 @media (max-width: 760px) {
+  #offersView .offers-main-heading { align-items: flex-start; flex-direction: column; }
+  #offersView .offers-add-feed { margin-left: 0; }
+  #offersView .offer-actionbar .dropdown { flex: 1 1 calc(50% - 10px); }
+  #offersView .offer-actionbar .dropdown-toggle { width: 100%; }
   #offersView .offer-builder-steps,
   #offersView .offer-catalog-shortcuts { grid-template-columns: 1fr; }
   #offersView .offer-builder-heading { align-items: flex-start; flex-direction: column; }

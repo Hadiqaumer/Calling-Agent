@@ -123,7 +123,7 @@ function renderCatalogTable(containerSelector, rows, type) {
   if (type === "package") {
     container.innerHTML = `
       <table>
-        <thead><tr><th>Package</th><th>Code</th><th>Price</th><th>Discounts</th><th>Locations</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Package</th><th>Code</th><th>Price</th><th>Discounts</th><th>Locations</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${rows.map(row => `
           <tr>
             <td><strong>${escapeHtml(row.package_name)}</strong>${row.description ? `<div class="result-text">${escapeHtml(row.description)}</div>` : ""}</td>
@@ -131,16 +131,37 @@ function renderCatalogTable(containerSelector, rows, type) {
             <td>${row.price === null ? "—" : escapeHtml(row.price)}</td>
             <td>${escapeHtml(row.discount_count)}</td>
             <td>${escapeHtml(row.location_count)}</td>
-            <td><button type="button" data-delete-package="${escapeHtml(row.id)}">Delete</button></td>
+            <td>${row.active ? "Active" : "Draft"}</td>
+            <td><button type="button" data-edit-package="${escapeHtml(row.id)}">Edit</button>
+              <button type="button" data-toggle-package="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
+              <button type="button" data-delete-package="${escapeHtml(row.id)}">Delete</button></td>
           </tr>
         `).join("")}</tbody>
       </table>
     `;
     return;
   }
+  if (type === "offer") {
+    container.innerHTML = `
+      <table>
+        <thead><tr><th>Offer</th><th>Code</th><th>Description</th><th>Validity</th><th>Feeds</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${rows.map(row => `
+          <tr><td><strong>${escapeHtml(row.offer_name)}</strong></td>
+            <td>${escapeHtml(row.offer_code || "—")}</td>
+            <td>${escapeHtml(row.description || "—")}</td>
+            <td>${escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to ") || "No date limit")}</td>
+            <td>${escapeHtml(row.feed_count ?? 0)}</td>
+            <td>${row.active ? "Active" : "Draft"}</td>
+            <td><button type="button" data-edit-catalog-offer="${escapeHtml(row.id)}">Edit</button>
+              <button type="button" data-toggle-catalog-offer="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
+              <button type="button" data-delete-catalog-offer="${escapeHtml(row.id)}">Delete</button></td></tr>
+        `).join("")}</tbody>
+      </table>`;
+    return;
+  }
   container.innerHTML = `
     <table>
-      <thead><tr><th>Discount</th><th>Code</th><th>Details</th><th>Packages</th><th>Offers</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Discount</th><th>Code</th><th>Details</th><th>Packages</th><th>Offers</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${rows.map(row => `
         <tr>
           <td><strong>${escapeHtml(row.discount_name)}</strong>${row.valid_from || row.valid_to ? `<div class="result-text">${escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to "))}</div>` : ""}</td>
@@ -148,7 +169,10 @@ function renderCatalogTable(containerSelector, rows, type) {
           <td>${escapeHtml(row.discount_details || "—")}</td>
           <td>${escapeHtml(row.package_count)}</td>
           <td>${escapeHtml(row.offer_count)}</td>
-          <td><button type="button" data-delete-discount="${escapeHtml(row.id)}">Delete</button></td>
+          <td>${row.active ? "Active" : "Draft"}</td>
+          <td><button type="button" data-edit-discount="${escapeHtml(row.id)}">Edit</button>
+            <button type="button" data-toggle-discount="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
+            <button type="button" data-delete-discount="${escapeHtml(row.id)}">Delete</button></td>
         </tr>
       `).join("")}</tbody>
     </table>
@@ -156,15 +180,18 @@ function renderCatalogTable(containerSelector, rows, type) {
 }
 
 async function loadOfferCatalog() {
-  const status = document.querySelector("#offerCatalogStatus");
-  status.textContent = "Loading package and discount catalog...";
+  const statuses = ["#packageCatalogStatus", "#offersCatalogStatus", "#discountCatalogStatus"]
+    .map(selector => document.querySelector(selector)).filter(Boolean);
+  statuses.forEach(status => status.textContent = "Loading catalog...");
   try {
     const catalog = await API.offers.catalog();
     renderCatalogTable("#packageCatalogTable", catalog.packages, "package");
     renderCatalogTable("#discountCatalogTable", catalog.discounts, "discount");
-    status.textContent = `${catalog.packages.length} package(s), ${catalog.discounts.length} discount(s)`;
+    renderCatalogTable("#offersCatalogTable", catalog.offers || [], "offer");
+    const counts = `${catalog.packages.length} packages, ${(catalog.offers || []).length} offers, ${catalog.discounts.length} discounts`;
+    statuses.forEach(status => status.textContent = counts);
   } catch (error) {
-    status.textContent = `Could not load catalog: ${error.message}`;
+    statuses.forEach(status => status.textContent = `Could not load catalog: ${error.message}`);
     toast(error.message, "error");
   }
 }
@@ -508,9 +535,16 @@ function renderPackageTable(rows) {
 let linkSelectedLocation = null;
 let linkLocationResultsCache = [];
 let linkCatalogPackages = [];
+let linkCatalogOffers = [];
 let linkLocationSearchTimer = null;
 let linkLocationSearchSequence = 0;
 let locationManagementRows = [];
+const selectedLocationIds = new Set();
+let catalogRows = { packages: [], discounts: [], offers: [] };
+let editingCatalogLocationId = null;
+let editingPackageId = null;
+let editingDiscountId = null;
+let editingCatalogOfferId = null;
 let pkgSelectedLocation = null;
 let pkgLocationResultsCache = [];
 let pkgLocationSearchTimer = null;
@@ -544,7 +578,7 @@ function activateOfferTab(tabId) {
     panel.hidden = !active;
   });
   if (tabId === "locations") loadLocationManagement();
-  if (tabId === "catalog") loadOfferCatalog();
+  if (["packages", "offerCatalog", "discounts"].includes(tabId)) loadOfferCatalog();
 }
 
 function clearLinkLocationSelection() {
@@ -560,6 +594,13 @@ function selectLinkLocation(location) {
   linkSelectedLocation = location;
   const hidden = document.querySelector("#linkLocationId");
   if (hidden) hidden.value = location.id || "";
+  const select = document.querySelector("#linkLocationSelect");
+  if (select) {
+    if (![...select.options].some(option => option.value === String(location.id || ""))) {
+      select.add(new Option(offerAreaLabel(location), location.id || ""));
+    }
+    select.value = location.id || "";
+  }
   const label = document.querySelector("#linkSelectedLocation");
   if (label) label.textContent = `Selected: ${offerAreaLabel(location)}`;
   const search = document.querySelector("#linkLocationSearch");
@@ -612,6 +653,11 @@ function renderLinkLocationResults(locations) {
   const results = document.querySelector("#linkLocationResults");
   if (!results) return;
   linkLocationResultsCache = locations;
+  const locationSelect = document.querySelector("#linkLocationSelect");
+  if (locationSelect) {
+    locationSelect.innerHTML = '<option value="">Choose a matching location...</option>' + locations.map(area =>
+      `<option value="${escapeHtml(area.id)}">${escapeHtml(offerAreaLabel(area))}</option>`).join("");
+  }
   if (!locations.length) {
     results.innerHTML = '<div class="search-result-item">No matching saved locations. Pehle "Add Location" se ye location add karein.</div>';
     results.style.display = "block";
@@ -629,8 +675,10 @@ function renderLinkLocationResults(locations) {
 
 async function populateLinkOfferDropdowns() {
   const pkgSelect = document.querySelector("#linkPackageId");
+  const offerSelect = document.querySelector("#linkCatalogOfferId");
   const discSelect = document.querySelector("#linkDiscountId");
   const catalog = await API.offers.catalog();
+    catalogRows = catalog;
   linkCatalogPackages = (catalog.packages || []).filter(pkg => pkg.active !== false);
   if (pkgSelect) {
     pkgSelect.innerHTML = linkCatalogPackages.length
@@ -638,11 +686,28 @@ async function populateLinkOfferDropdowns() {
         `<option value="${escapeHtml(pkg.id)}" data-package-index="${index}">${escapeHtml(pkg.package_name)}${pkg.package_code ? ` (${escapeHtml(pkg.package_code)})` : ""}${pkg.price !== null && pkg.price !== "" ? ` — ${escapeHtml(pkg.price)}` : ""}</option>`).join("")
       : '<option value="">No packages yet — pehle Add Package karein</option>';
   }
+  linkCatalogOffers = (catalog.offers || []).filter(offer => offer.active !== false);
+  if (offerSelect) offerSelect.innerHTML = '<option value="">Select an offer...</option>' + linkCatalogOffers.map(offer =>
+    `<option value="${escapeHtml(offer.id)}">${escapeHtml(offer.offer_name)}${offer.offer_code ? ` (${escapeHtml(offer.offer_code)})` : ""}</option>`).join("");
   const discounts = (catalog.discounts || []).filter(disc => disc.active !== false);
   if (discSelect) {
     discSelect.innerHTML = '<option value="">No Discount</option>' + discounts.map(disc =>
       `<option value="${escapeHtml(disc.id)}">${escapeHtml(disc.discount_name)}${disc.discount_details ? ` — ${escapeHtml(disc.discount_details)}` : ""}</option>`).join("");
   }
+}
+
+let catalogImportEntity = "location";
+function openCatalogImportModal(entity) {
+  catalogImportEntity = entity;
+  const title = document.querySelector("#importEntityTitle");
+  if (title) title.textContent = `Import ${entity} from Excel / CSV`;
+  const hint = document.querySelector("#importEntityHint");
+  if (hint) hint.textContent = `Choose a ${entity} spreadsheet. Each row will be saved as a ${entity} catalog record.`;
+  const file = document.querySelector("#catalogImportFile");
+  if (file) file.value = "";
+  const status = document.querySelector("#catalogImportStatus");
+  if (status) status.textContent = "";
+  openModalById("modalImportEntity");
 }
 
 let linkModalMode = "link";
@@ -690,13 +755,13 @@ function renderAllFeeds(rows, pageSize = 20) {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>#</th><th>Location</th><th>Offer / Feed</th><th>Package</th><th>Price</th><th>Discount</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>#</th><th>Location</th><th>Offer</th><th>Package</th><th>Price</th><th>Discount</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${rows.map((row, index) => `
         <tr>
           <td>${escapeHtml((feedsPage - 1) * pageSize + index + 1)}</td>
           <td><strong>${escapeHtml(row.building || `Zone: ${row.zone_name || "—"}`)}</strong>
             <div class="result-text">${escapeHtml([row.zone_name, row.location_category, row.emirate, row.zone_id ? `Zone ID: ${row.zone_id}` : "", row.ga_id ? `GA ID: ${row.ga_id}` : ""].filter(Boolean).join(" — ") || "—")}</div></td>
-          <td>${row.has_feed ? `<strong>${escapeHtml(row.offer_name)}</strong>${row.description ? `<div class="result-text">${escapeHtml(row.description)}</div>` : ""}` : '<span style="opacity:0.6;">No feed yet</span>'}</td>
+          <td>${row.has_feed ? `<strong>${escapeHtml(row.catalog_offer_name || row.offer_name || "No offer")}</strong>${row.description ? `<div class="result-text">${escapeHtml(row.description)}</div>` : ""}` : '<span style="opacity:0.6;">No feed yet</span>'}</td>
           <td>${row.package_name ? `<strong>${escapeHtml(row.package_name)}</strong>${row.package_code ? `<div class="result-text">${escapeHtml(row.package_code)}</div>` : ""}` : row.available_packages ? `<strong>${escapeHtml(row.available_packages)}</strong><div class="result-text">Available — feed not created yet</div>` : '<span style="opacity:0.5;">No package</span>'}</td>
           <td>${row.price === null || row.price === "" ? "—" : escapeHtml(row.price)}</td>
           <td>${row.discount_details ? escapeHtml(row.discount_details) : row.discount_names ? escapeHtml(row.discount_names) : '<span style="opacity:0.5;">No discount</span>'}</td>
@@ -729,12 +794,16 @@ async function openLinkModal(preselectLocation = null, mode = "link") {
   const submitBtn = document.querySelector("#linkSubmitBtn");
   if (submitBtn) submitBtn.textContent = isFeed ? "Add Feed" : "Create Location Offer";
   const preselect = preselectLocation || (selectedOfferLocation?.id ? selectedOfferLocation : null);
+  const locationSelect = document.querySelector("#linkLocationSelect");
+  if (locationSelect) locationSelect.innerHTML = '<option value="">Search above, then choose a location...</option>';
   if (preselect) selectLinkLocation(preselect);
   else clearLinkLocationSelection();
   const results = document.querySelector("#linkLocationResults");
   if (results) results.style.display = "none";
   const offerName = document.querySelector("#linkOfferName");
   if (offerName) offerName.value = "";
+  const offerSelect = document.querySelector("#linkCatalogOfferId");
+  if (offerSelect) offerSelect.value = "";
   const price = document.querySelector("#linkPrice");
   if (price) price.value = "";
   const validFrom = document.querySelector("#linkValidFrom");
@@ -766,19 +835,24 @@ async function loadLocationManagement() {
     }
     if (!locationManagementRows.length) {
       wrap.innerHTML = '<p class="result-text">No locations yet — "Add Location" se pehli location add karein.</p>';
+      syncLocationBulkControls();
       return;
     }
     wrap.innerHTML = `
       <table>
-        <thead><tr><th>Building</th><th>Zone</th><th>Category</th><th>Emirate</th><th>GA ID</th><th>Actions</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="locationSelectAllTable" aria-label="Select all locations" style="width:auto;"></th><th>Building</th><th>Zone</th><th>Category</th><th>Emirate</th><th>GA ID</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${locationManagementRows.map((loc, index) => `
           <tr>
+            <td><input type="checkbox" class="location-row-select" data-location-id="${escapeHtml(loc.id)}" aria-label="Select location" style="width:auto;" ${selectedLocationIds.has(loc.id) ? "checked" : ""}></td>
             <td><strong>${escapeHtml(loc.building || "—")}</strong></td>
             <td>${escapeHtml(loc.zone_name || "—")}</td>
             <td>${escapeHtml(loc.location_category || "—")}</td>
             <td>${escapeHtml(loc.emirate || "—")}</td>
             <td>${escapeHtml(loc.ga_id || "—")}</td>
+            <td>${loc.active ? "Active" : "Draft"}</td>
             <td>
+              <button type="button" data-edit-location="${index}">Edit</button>
+              <button type="button" data-toggle-location="${index}" data-active="${loc.active}">${loc.active ? "Move to Draft" : "Publish"}</button>
               <button type="button" data-management-link-index="${index}">Link</button>
               <button type="button" data-management-delete-index="${index}">Delete</button>
             </td>
@@ -786,10 +860,31 @@ async function loadLocationManagement() {
         `).join("")}</tbody>
       </table>
     `;
+    syncLocationBulkControls();
   } catch (error) {
     if (status) status.textContent = `Could not load locations: ${error.message}`;
     toast(error.message, "error");
   }
+}
+
+function syncLocationBulkControls() {
+  const count = selectedLocationIds.size;
+  const countLabel = document.querySelector("#selectedLocationCount");
+  const deleteButton = document.querySelector("#bulkDeleteLocationsBtn");
+  if (countLabel) countLabel.textContent = String(count);
+  if (deleteButton) deleteButton.disabled = count === 0;
+  const allSelected = locationManagementRows.length > 0 && locationManagementRows.every(row => selectedLocationIds.has(row.id));
+  ["#locationSelectAll", "#locationSelectAllTable"].forEach(selector => {
+    const checkbox = document.querySelector(selector);
+    if (checkbox) checkbox.checked = allSelected;
+  });
+}
+
+function setLocationSelection(checked) {
+  selectedLocationIds.clear();
+  if (checked) locationManagementRows.forEach(row => selectedLocationIds.add(row.id));
+  document.querySelectorAll(".location-row-select").forEach(checkbox => { checkbox.checked = checked; });
+  syncLocationBulkControls();
 }
 
 window.ViewControllers.offersView = {
@@ -883,7 +978,13 @@ window.ViewControllers.offersView = {
 
     // ==== MODAL OPEN BUTTONS (Offers / Catalog / Locations tabs) ====
     document.querySelectorAll("#btnOpenLocationModal, .btnOpenLocationModal").forEach(btn =>
-      btn.addEventListener("click", () => openModalById("modalAddLocation")));
+      btn.addEventListener("click", () => {
+        editingCatalogLocationId = null;
+        document.querySelector("#formAddLocation")?.reset();
+        document.querySelector("#locModalTitle").textContent = "Add New Location";
+        document.querySelector("#locSubmitBtn").textContent = "Save Location";
+        openModalById("modalAddLocation");
+      }));
     document.querySelectorAll("#btnOpenPackageModal, .btnOpenPackageModal").forEach(btn =>
       btn.addEventListener("click", () => {
         clearPkgLocationSelection();
@@ -896,7 +997,78 @@ window.ViewControllers.offersView = {
     document.querySelectorAll("#btnOpenDiscountModal, .btnOpenDiscountModal").forEach(btn =>
       btn.addEventListener("click", () => openModalById("modalAddDiscount")));
     document.querySelectorAll("#btnOpenLinkOfferModal, .btnOpenLinkOfferModal").forEach(btn =>
-      btn.addEventListener("click", () => openLinkModal()));
+      btn.addEventListener("click", () => openLinkModal(null, btn.dataset.openFeed ? "feed" : "link")));
+
+    document.querySelector("#formAddOffer")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = {
+        offer_name: document.querySelector("#catalogOfferName").value.trim(),
+        offer_code: document.querySelector("#catalogOfferCode").value.trim() || null,
+        valid_from: document.querySelector("#catalogOfferFrom").value || null,
+        valid_to: document.querySelector("#catalogOfferTo").value || null,
+        description: document.querySelector("#catalogOfferDescription").value.trim() || null,
+        active: document.querySelector("#catalogOfferActive")?.value !== "false"
+      };
+      try {
+        if (editingCatalogOfferId) await API.offers.updateCatalogOffer(editingCatalogOfferId, data);
+        else await API.offers.createCatalogOffer(data);
+        const wasEditing = !!editingCatalogOfferId;
+        editingCatalogOfferId = null;
+        document.querySelector("#catalogOfferModalTitle").textContent = "Add Offer";
+        document.querySelector("#catalogOfferSubmitBtn").textContent = "Save Offer";
+        closeModalById("modalAddOffer");
+        event.target.reset();
+        toast(wasEditing ? "Offer updated" : "Offer saved", "success");
+        await loadOfferCatalog();
+      } catch (error) { toast(error.message, "error"); }
+    });
+
+    document.querySelector("#catalogImportSubmit")?.addEventListener("click", async () => {
+      const file = document.querySelector("#catalogImportFile")?.files?.[0];
+      const status = document.querySelector("#catalogImportStatus");
+      if (!file) { if (status) status.textContent = "Choose an Excel or CSV file first."; return; }
+      const button = document.querySelector("#catalogImportSubmit");
+      button.disabled = true;
+      if (status) status.textContent = "Uploading and saving rows...";
+      try {
+        const result = await API.offers.importCatalogFile(catalogImportEntity, file);
+        if (status) status.textContent = `Saved ${result.created || 0} new and updated ${result.updated || 0} existing ${catalogImportEntity} records.`;
+        await loadOfferCatalog();
+        await loadLocationManagement();
+        await loadAllFeeds(1);
+        toast("Spreadsheet imported", "success");
+      } catch (error) { if (status) status.textContent = error.message; toast(error.message, "error"); }
+      finally { button.disabled = false; }
+    });
+
+    const locationNameInput = document.querySelector("#locBuilding");
+    const locationSuggestions = document.querySelector("#locationSuggestionList");
+    let locationSuggestionTimer;
+    if (locationNameInput && locationSuggestions) {
+      locationNameInput.addEventListener("input", () => {
+        clearTimeout(locationSuggestionTimer);
+        const term = locationNameInput.value.trim();
+        if (term.length < 2) { locationSuggestions.style.display = "none"; return; }
+        locationSuggestionTimer = setTimeout(async () => {
+          try {
+            const matches = await API.offers.locations(term);
+            locationSuggestions.innerHTML = matches.length ? matches.map((row, index) =>
+              `<button type="button" class="search-result-item" data-location-suggestion="${index}"><strong>${escapeHtml(row.building)}</strong><span>${escapeHtml([row.zone_name, row.emirate, row.postal_code, row.full_address].filter(Boolean).join(" · "))}</span></button>`).join("") : '<div class="search-result-item">No saved match. Enter area, zone, address, country and postal code manually.</div>';
+            locationSuggestions._rows = matches;
+            locationSuggestions.style.display = "block";
+          } catch (error) { locationSuggestions.innerHTML = `<div class="search-result-item">${escapeHtml(error.message)}</div>`; locationSuggestions.style.display = "block"; }
+        }, 250);
+      });
+      locationSuggestions.addEventListener("click", event => {
+        const button = event.target.closest("[data-location-suggestion]");
+        if (!button) return;
+        const row = locationSuggestions._rows?.[Number(button.dataset.locationSuggestion)];
+        if (!row) return;
+        const values = { locBuilding: row.building, locZoneName: row.zone_name, locZoneId: row.zone_id, locFullAddress: row.full_address, locCountry: row.country, locPostalCode: row.postal_code, locCategory: row.location_category, locEmirate: row.emirate };
+        Object.entries(values).forEach(([id, value]) => { const field = document.getElementById(id); if (field && value != null) field.value = value; });
+        locationSuggestions.style.display = "none";
+      });
+    }
 
     // Close modals: X / Cancel buttons (data-close-modal) and overlay click
     document.addEventListener("click", event => {
@@ -921,16 +1093,25 @@ window.ViewControllers.offersView = {
         location_category: document.querySelector("#locCategory")?.value.trim() || null,
         emirate: document.querySelector("#locEmirate")?.value.trim() || null,
         zone_id: document.querySelector("#locZoneId")?.value.trim() || null,
+        full_address: document.querySelector("#locFullAddress")?.value.trim() || null,
+        country: document.querySelector("#locCountry")?.value.trim() || null,
+        postal_code: document.querySelector("#locPostalCode")?.value.trim() || null,
         ga_id: document.querySelector("#locGaId")?.value.trim() || null,
-        area_type: document.querySelector("#locAreaType")?.value.trim() || null
+        area_type: document.querySelector("#locAreaType")?.value.trim() || null,
+        active: document.querySelector("#locActive")?.value !== "false"
       };
       if (!data.building) {
         toast("Building name is required", "error");
         return;
       }
       try {
-        const created = await API.offers.createLocation(data);
-        toast("Location created successfully", "success");
+        const created = editingCatalogLocationId
+          ? await API.offers.updateLocation(editingCatalogLocationId, data)
+          : await API.offers.createLocation(data);
+        toast(editingCatalogLocationId ? "Location updated" : "Location created successfully", "success");
+        editingCatalogLocationId = null;
+        document.querySelector("#locModalTitle").textContent = "Add New Location";
+        document.querySelector("#locSubmitBtn").textContent = "Save Location";
         closeModalById("modalAddLocation");
         document.querySelector("#formAddLocation").reset();
         selectedOfferLocation = created;
@@ -955,6 +1136,7 @@ window.ViewControllers.offersView = {
         package_code: document.querySelector("#pkgCode").value.trim() || null,
         price: document.querySelector("#pkgPrice").value ? parseFloat(document.querySelector("#pkgPrice").value) : null,
         description: document.querySelector("#pkgDescription").value.trim() || null,
+        active: document.querySelector("#pkgActive")?.value !== "false",
         location_id: pkgSelectedLocation?.id || document.querySelector("#pkgLocationId")?.value || null
       };
       if (!data.package_name) {
@@ -962,8 +1144,12 @@ window.ViewControllers.offersView = {
         return;
       }
       try {
-        await API.offers.createPackage(data);
-        toast(data.location_id ? "Package created and linked with the selected location" : "Package created successfully", "success");
+        if (editingPackageId) await API.offers.updatePackage(editingPackageId, data);
+        else await API.offers.createPackage(data);
+        toast(editingPackageId ? "Package updated" : data.location_id ? "Package created and linked with the selected location" : "Package created successfully", "success");
+        editingPackageId = null;
+        document.querySelector("#pkgModalTitle").textContent = "Add New Catalog Package";
+        document.querySelector("#pkgSubmitBtn").textContent = "Save Package";
         closeModalById("modalAddPackage");
         document.querySelector("#formAddPackage").reset();
         clearPkgLocationSelection();
@@ -983,14 +1169,19 @@ window.ViewControllers.offersView = {
         discount_details: document.querySelector("#discDetails").value.trim() || null,
         valid_from: document.querySelector("#discValidFrom").value || null,
         valid_to: document.querySelector("#discValidTo").value || null
+        ,active: document.querySelector("#discActive")?.value !== "false"
       };
       if (!data.discount_name) {
         toast("Discount name is required", "error");
         return;
       }
       try {
-        await API.offers.createDiscount(data);
-        toast("Discount created successfully", "success");
+        if (editingDiscountId) await API.offers.updateDiscount(editingDiscountId, data);
+        else await API.offers.createDiscount(data);
+        toast(editingDiscountId ? "Discount updated" : "Discount created successfully", "success");
+        editingDiscountId = null;
+        document.querySelector("#discModalTitle").textContent = "Add New Catalog Discount";
+        document.querySelector("#discSubmitBtn").textContent = "Save Discount";
         closeModalById("modalAddDiscount");
         document.querySelector("#formAddDiscount").reset();
         await loadOfferCatalog();
@@ -1002,6 +1193,11 @@ window.ViewControllers.offersView = {
     // ==== LINK: searchable location picker inside Link modal ====
     const linkSearch = document.querySelector("#linkLocationSearch");
     const linkResults = document.querySelector("#linkLocationResults");
+    document.querySelector("#linkLocationSelect")?.addEventListener("change", event => {
+      const chosen = linkLocationResultsCache.find(row => String(row.id) === event.target.value);
+      if (chosen) selectLinkLocation(chosen);
+      else if (!event.target.value) clearLinkLocationSelection();
+    });
     if (linkSearch && linkResults) {
       linkSearch.addEventListener("input", () => {
         if (linkSelectedLocation && linkSearch.value.trim() !== linkSelectedLocation.building) {
@@ -1044,6 +1240,15 @@ window.ViewControllers.offersView = {
       if (priceInput) priceInput.value = pkg.price ?? "";
     });
 
+    document.querySelector("#linkCatalogOfferId")?.addEventListener("change", event => {
+      const offer = linkCatalogOffers.find(row => row.id === event.target.value);
+      if (!offer) return;
+      document.querySelector("#linkOfferName").value = offer.offer_name || "";
+      document.querySelector("#linkDescription").value = offer.description || "";
+      document.querySelector("#linkValidFrom").value = offer.valid_from?.slice(0, 10) || "";
+      document.querySelector("#linkValidTo").value = offer.valid_to?.slice(0, 10) || "";
+    });
+
     // ==== ADD PACKAGE: optional location picker (package us location par available) ====
     const pkgLocationSearch = document.querySelector("#pkgLocationSearch");
     const pkgLocationResults = document.querySelector("#pkgLocationResults");
@@ -1083,13 +1288,14 @@ window.ViewControllers.offersView = {
       e.preventDefault();
       const locationId = linkSelectedLocation?.id || document.querySelector("#linkLocationId")?.value || "";
       const packageId = document.querySelector("#linkPackageId")?.value || "";
+      const catalogOfferId = document.querySelector("#linkCatalogOfferId")?.value || "";
       if (!locationId) {
         toast("Select a location first — search karke result par click karein", "error");
         document.querySelector("#linkLocationSearch")?.focus();
         return;
       }
       const offerNameValue = document.querySelector("#linkOfferName")?.value.trim() || "";
-      if (!packageId && !offerNameValue) {
+      if (!packageId && !offerNameValue && !catalogOfferId) {
         toast(linkModalMode === "feed"
           ? "Offer/Package name lazmi hai — ya Offer Name likhein ya Package select karein"
           : "Select a package — agar koi package mojood nahi to pehle Add Package karein", "error");
@@ -1099,6 +1305,7 @@ window.ViewControllers.offersView = {
       const data = {
         location_id: locationId,
         package_id: packageId || null,
+        catalog_offer_id: catalogOfferId || null,
         discount_id: document.querySelector("#linkDiscountId")?.value || null,
         discount_details: document.querySelector("#linkDiscountDetails")?.value.trim() || null,
         description: document.querySelector("#linkDescription")?.value.trim() || null,
@@ -1138,8 +1345,89 @@ window.ViewControllers.offersView = {
       }
     });
 
-    // Catalog (Package/Discount) delete buttons
+    // Catalog delete buttons
     document.addEventListener("click", async event => {
+      const editPackage = event.target.closest("[data-edit-package]");
+      if (editPackage) {
+        const row = catalogRows.packages.find(item => item.id === editPackage.dataset.editPackage);
+        if (!row) return;
+        editingPackageId = row.id;
+        document.querySelector("#pkgName").value = row.package_name || "";
+        document.querySelector("#pkgCode").value = row.package_code || "";
+        document.querySelector("#pkgPrice").value = row.price ?? "";
+        document.querySelector("#pkgDescription").value = row.description || "";
+        document.querySelector("#pkgActive").value = row.active ? "true" : "false";
+        document.querySelector("#pkgModalTitle").textContent = "Edit Package";
+        document.querySelector("#pkgSubmitBtn").textContent = "Update Package";
+        openModalById("modalAddPackage");
+        return;
+      }
+      const editDiscount = event.target.closest("[data-edit-discount]");
+      if (editDiscount) {
+        const row = catalogRows.discounts.find(item => item.id === editDiscount.dataset.editDiscount);
+        if (!row) return;
+        editingDiscountId = row.id;
+        document.querySelector("#discName").value = row.discount_name || "";
+        document.querySelector("#discCode").value = row.discount_code || "";
+        document.querySelector("#discDetails").value = row.discount_details || "";
+        document.querySelector("#discValidFrom").value = row.valid_from?.slice(0, 10) || "";
+        document.querySelector("#discValidTo").value = row.valid_to?.slice(0, 10) || "";
+        document.querySelector("#discActive").value = row.active ? "true" : "false";
+        document.querySelector("#discModalTitle").textContent = "Edit Discount";
+        document.querySelector("#discSubmitBtn").textContent = "Update Discount";
+        openModalById("modalAddDiscount");
+        return;
+      }
+      const editCatalogOffer = event.target.closest("[data-edit-catalog-offer]");
+      if (editCatalogOffer) {
+        const row = catalogRows.offers.find(item => item.id === editCatalogOffer.dataset.editCatalogOffer);
+        if (!row) return;
+        editingCatalogOfferId = row.id;
+        document.querySelector("#catalogOfferName").value = row.offer_name || "";
+        document.querySelector("#catalogOfferCode").value = row.offer_code || "";
+        document.querySelector("#catalogOfferFrom").value = row.valid_from?.slice(0, 10) || "";
+        document.querySelector("#catalogOfferTo").value = row.valid_to?.slice(0, 10) || "";
+        document.querySelector("#catalogOfferDescription").value = row.description || "";
+        document.querySelector("#catalogOfferActive").value = row.active ? "true" : "false";
+        document.querySelector("#catalogOfferModalTitle").textContent = "Edit Offer";
+        document.querySelector("#catalogOfferSubmitBtn").textContent = "Update Offer";
+        openModalById("modalAddOffer");
+        return;
+      }
+      const togglePackage = event.target.closest("[data-toggle-package]");
+      if (togglePackage) {
+        const row = catalogRows.packages.find(item => item.id === togglePackage.dataset.togglePackage);
+        if (!row) return;
+        try { await API.offers.updatePackage(row.id, { ...row, active: !row.active }); await loadOfferCatalog(); }
+        catch (error) { toast(error.message, "error"); }
+        return;
+      }
+      const toggleDiscount = event.target.closest("[data-toggle-discount]");
+      if (toggleDiscount) {
+        const row = catalogRows.discounts.find(item => item.id === toggleDiscount.dataset.toggleDiscount);
+        if (!row) return;
+        try { await API.offers.updateDiscount(row.id, { ...row, active: !row.active }); await loadOfferCatalog(); }
+        catch (error) { toast(error.message, "error"); }
+        return;
+      }
+      const toggleCatalogOffer = event.target.closest("[data-toggle-catalog-offer]");
+      if (toggleCatalogOffer) {
+        const row = catalogRows.offers.find(item => item.id === toggleCatalogOffer.dataset.toggleCatalogOffer);
+        if (!row) return;
+        try { await API.offers.updateCatalogOffer(row.id, { ...row, active: !row.active }); await loadOfferCatalog(); }
+        catch (error) { toast(error.message, "error"); }
+        return;
+      }
+      const offerButton = event.target.closest("[data-delete-catalog-offer]");
+      if (offerButton) {
+        if (!window.confirm("Delete this offer? Linked feeds must be removed first.")) return;
+        try {
+          await API.offers.deleteCatalogOffer(offerButton.dataset.deleteCatalogOffer);
+          toast("Offer deleted", "success");
+          await loadOfferCatalog();
+        } catch (error) { toast(error.message, "error"); }
+        return;
+      }
       const packageButton = event.target.closest("[data-delete-package]");
       if (packageButton) {
         if (!window.confirm("Delete this package? Agar ye kisi Location Offer ke sath linked hai to pehle wo offer delete karein.")) return;
@@ -1166,7 +1454,71 @@ window.ViewControllers.offersView = {
     });
 
     // Location Management table: Link / Delete per row
+    const locationManagementTable = document.querySelector("#locationManagementTable");
+    locationManagementTable?.addEventListener("change", event => {
+      if (event.target.id === "locationSelectAllTable") {
+        setLocationSelection(event.target.checked);
+        return;
+      }
+      const checkbox = event.target.closest(".location-row-select");
+      if (!checkbox) return;
+      if (checkbox.checked) selectedLocationIds.add(checkbox.dataset.locationId);
+      else selectedLocationIds.delete(checkbox.dataset.locationId);
+      syncLocationBulkControls();
+    });
+    document.querySelector("#locationSelectAll")?.addEventListener("change", event => setLocationSelection(event.target.checked));
+    document.querySelector("#bulkDeleteLocationsBtn")?.addEventListener("click", async event => {
+      const ids = [...selectedLocationIds];
+      if (!ids.length || !window.confirm(`Delete ${ids.length} selected location(s)? Linked locations will be skipped.`)) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const result = await API.offers.bulkDeleteLocations(ids);
+        selectedLocationIds.clear();
+        const failedNames = (result.failed || []).map(item => {
+          const row = locationManagementRows.find(location => location.id === item.id);
+          return `${row?.building || item.id}: ${item.error}`;
+        });
+        await loadLocationManagement();
+        loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
+        if (failedNames.length) {
+          const status = document.querySelector("#locationManagementStatus");
+          if (status) status.textContent = `Deleted ${result.deleted.length}; skipped ${failedNames.length}: ${failedNames.join(" | ")}`;
+        } else toast(`Deleted ${result.deleted.length} location(s)`, "success");
+      } catch (error) { toast(error.message, "error"); }
+      finally { syncLocationBulkControls(); }
+    });
     document.querySelector("#locationManagementTable")?.addEventListener("click", async event => {
+      const editLocation = event.target.closest("[data-edit-location]");
+      if (editLocation) {
+        const row = locationManagementRows[Number(editLocation.dataset.editLocation)];
+        if (!row) return;
+        editingCatalogLocationId = row.id;
+        const fields = {
+          locBuilding: row.building, locZoneName: row.zone_name, locZoneId: row.zone_id,
+          locCategory: row.location_category, locEmirate: row.emirate, locGaId: row.ga_id,
+          locAreaType: row.area_type, locFullAddress: row.full_address, locCountry: row.country,
+          locPostalCode: row.postal_code, locActive: row.active ? "true" : "false"
+        };
+        Object.entries(fields).forEach(([id, value]) => { const input = document.getElementById(id); if (input) input.value = value ?? ""; });
+        document.querySelector("#locModalTitle").textContent = "Edit Location";
+        document.querySelector("#locSubmitBtn").textContent = "Update Location";
+        openModalById("modalAddLocation");
+        return;
+      }
+      const toggleLocation = event.target.closest("[data-toggle-location]");
+      if (toggleLocation) {
+        const row = locationManagementRows[Number(toggleLocation.dataset.toggleLocation)];
+        if (!row) return;
+        try {
+          await API.offers.updateLocation(row.id, { ...row, active: !row.active });
+          selectedLocationIds.delete(row.id);
+          await loadLocationManagement();
+          loadOfferCatalog();
+          toast(row.active ? "Location moved to draft" : "Location published", "success");
+        } catch (error) { toast(error.message, "error"); }
+        return;
+      }
       const linkButton = event.target.closest("[data-management-link-index]");
       if (linkButton) {
         openLinkModal(locationManagementRows[Number(linkButton.dataset.managementLinkIndex)]);
@@ -1179,6 +1531,8 @@ window.ViewControllers.offersView = {
       try {
         await API.offers.deleteLocation(location.id);
         toast("Location deleted", "success");
+        selectedLocationIds.delete(location.id);
+        syncLocationBulkControls();
         if (selectedOfferLocation?.id === location.id) selectedOfferLocation = null;
         await loadLocationManagement();
         loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
@@ -1315,7 +1669,7 @@ window.ViewControllers.offersView = {
   },
 
   initHeaderDropdowns() {
-    const dropdowns = document.querySelectorAll("#offersView .panel-actions .dropdown");
+    const dropdowns = document.querySelectorAll("#offersView .offer-actionbar .dropdown");
     const closeAllDropdowns = (except = null) => {
       dropdowns.forEach(dropdown => {
         if (dropdown === except) return;
@@ -1347,7 +1701,7 @@ window.ViewControllers.offersView = {
     });
 
     document.addEventListener("click", (e) => {
-      if (!e.target.closest("#offersView .panel-actions .dropdown")) closeAllDropdowns();
+      if (!e.target.closest("#offersView .offer-actionbar .dropdown")) closeAllDropdowns();
     });
   },
 
@@ -1360,17 +1714,37 @@ window.ViewControllers.offersView = {
       case "feed-sheet":
       case "location-sheet":
       case "package-sheet":
+      case "offer-sheet":
       case "discount-sheet":
-        activateOfferTab("imports");
+        openCatalogImportModal(action.replace("-sheet", ""));
         break;
       case "location-manual":
+        editingCatalogLocationId = null;
+        document.querySelector("#formAddLocation")?.reset();
+        document.querySelector("#locModalTitle").textContent = "Add New Location";
+        document.querySelector("#locSubmitBtn").textContent = "Save Location";
         openModalById("modalAddLocation");
         break;
       case "package-manual":
+        editingPackageId = null;
+        document.querySelector("#formAddPackage")?.reset();
+        document.querySelector("#pkgModalTitle").textContent = "Add New Catalog Package";
+        document.querySelector("#pkgSubmitBtn").textContent = "Save Package";
         clearPkgLocationSelection();
         openModalById("modalAddPackage");
         break;
+      case "offer-manual":
+        editingCatalogOfferId = null;
+        document.querySelector("#formAddOffer")?.reset();
+        document.querySelector("#catalogOfferModalTitle").textContent = "Add Offer";
+        document.querySelector("#catalogOfferSubmitBtn").textContent = "Save Offer";
+        openModalById("modalAddOffer");
+        break;
       case "discount-manual":
+        editingDiscountId = null;
+        document.querySelector("#formAddDiscount")?.reset();
+        document.querySelector("#discModalTitle").textContent = "Add New Catalog Discount";
+        document.querySelector("#discSubmitBtn").textContent = "Save Discount";
         openModalById("modalAddDiscount");
         break;
       default:

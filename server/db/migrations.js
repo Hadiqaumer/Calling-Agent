@@ -695,6 +695,40 @@ const migrations = [
         FROM location_offers lo
         LEFT JOIN catalog_packages p ON p.id = lo.package_id;`
   },
+  {
+    id: 47,
+    name: "location_offer_catalog_and_address_fields",
+    sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS full_address TEXT NOT NULL DEFAULT '';
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS country VARCHAR(100) NOT NULL DEFAULT '';
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS postal_code VARCHAR(30) NOT NULL DEFAULT '';
+      CREATE TABLE IF NOT EXISTS catalog_offers (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        offer_code VARCHAR(100),
+        offer_name VARCHAR(255) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        valid_from DATE,
+        valid_to DATE,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_offers_code
+        ON catalog_offers(LOWER(BTRIM(offer_code)))
+        WHERE offer_code IS NOT NULL AND BTRIM(offer_code) <> '';
+      CREATE INDEX IF NOT EXISTS idx_catalog_offers_name
+        ON catalog_offers(LOWER(BTRIM(offer_name)));
+      ALTER TABLE location_offers
+        ADD COLUMN IF NOT EXISTS catalog_offer_id UUID REFERENCES catalog_offers(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_location_offers_catalog_offer_id
+        ON location_offers(catalog_offer_id);`
+  },
+  {
+    id: 48,
+    name: "location_catalog_active_status",
+    sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+      CREATE INDEX IF NOT EXISTS idx_locations_active ON locations(active);`
+  },
 ];
 
 async function runMigrations() {

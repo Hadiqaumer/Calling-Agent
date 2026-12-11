@@ -699,6 +699,39 @@ async function saveDiscountCatalogRow(client, item) {
   return { id: inserted.rows[0].id, created: true };
 }
 
+async function saveOfferCatalogRow(client, item) {
+  const code = item.offerCode || "";
+  let result = code
+    ? await client.query("SELECT id FROM catalog_offers WHERE LOWER(BTRIM(offer_code)) = LOWER($1) LIMIT 1", [code])
+    : { rows: [] };
+  if (!result.rows.length) {
+    result = await client.query(
+      `SELECT id FROM catalog_offers WHERE LOWER(BTRIM(offer_name)) = LOWER($1)
+         AND ($2 = '' OR offer_code IS NULL OR BTRIM(offer_code) = '')
+       ORDER BY offer_code NULLS FIRST LIMIT 1`,
+      [item.offerName, code]
+    );
+  }
+  if (result.rows.length) {
+    const updated = await client.query(
+      `UPDATE catalog_offers SET
+         offer_code = COALESCE(NULLIF($1, ''), offer_code), offer_name = $2,
+         description = COALESCE(NULLIF($3, ''), description),
+         valid_from = COALESCE($4, valid_from), valid_to = COALESCE($5, valid_to),
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6 RETURNING id`,
+      [code, item.offerName, item.description || "", item.validFrom, item.validTo, result.rows[0].id]
+    );
+    return { id: updated.rows[0].id, created: false };
+  }
+  const inserted = await client.query(
+    `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to)
+     VALUES (NULLIF($1, ''), $2, $3, $4, $5) RETURNING id`,
+    [code, item.offerName, item.description || "", item.validFrom, item.validTo]
+  );
+  return { id: inserted.rows[0].id, created: true };
+}
+
 async function findLocationTargets(client, reference) {
   const { building, gaId, locationId, zoneId, zoneName, category } = reference;
   let rows = [];
@@ -853,12 +886,13 @@ router.get("/locations", canManageOffers, async (req, res) => {
          LOWER(BTRIM(COALESCE(zone_name, ''))),
          LOWER(BTRIM(COALESCE(package, '')))
        ) id, building, zone_name, package AS location_category, ga_id, latitude, longitude,
-         emirate, zone_id, area_type, retail_4_regions, retail_16_areas,
+         emirate, zone_id, area_type, full_address, country, postal_code, retail_4_regions, retail_16_areas,
          taawun_project_code, taawun_project_name, zone_type, sub_zone, pis_area
        FROM locations
-       WHERE building IS NOT NULL AND BTRIM(building) <> ''
+       WHERE active = TRUE AND building IS NOT NULL AND BTRIM(building) <> ''
          AND (building ILIKE $1 OR zone_name ILIKE $1 OR ga_id ILIKE $1 OR package ILIKE $1
-           OR emirate ILIKE $1 OR zone_id ILIKE $1 OR retail_4_regions ILIKE $1
+           OR emirate ILIKE $1 OR zone_id ILIKE $1 OR full_address ILIKE $1
+           OR country ILIKE $1 OR postal_code ILIKE $1 OR retail_4_regions ILIKE $1
            OR retail_16_areas ILIKE $1 OR taawun_project_name ILIKE $1
            OR zone_type ILIKE $1 OR sub_zone ILIKE $1 OR pis_area ILIKE $1)
        ORDER BY
@@ -896,8 +930,8 @@ router.get("/all-locations", canManageOffers, async (req, res) => {
     const total = countRows[0].total;
     const { rows } = await query(
       `SELECT id, building, zone_name, package AS location_category, ga_id,
-              area_type, emirate, zone_id, retail_4_regions, retail_16_areas,
-              residential_units, latitude, longitude
+              area_type, emirate, zone_id, full_address, country, postal_code, retail_4_regions, retail_16_areas,
+              residential_units, latitude, longitude, active
          FROM locations
          ${where}
         ORDER BY LOWER(BTRIM(building)), LOWER(BTRIM(COALESCE(zone_name, '')))
@@ -928,29 +962,22 @@ router.get("/feeds", canManageOffers, async (req, res) => {
     const feedWhere = `
       WHERE ($1 = '' OR lo.building ILIKE $2 OR lo.zone_name ILIKE $2
         OR lo.location_category ILIKE $2 OR lo.offer_name ILIKE $2
+        OR co.offer_name ILIKE $2 OR co.offer_code ILIKE $2
         OR cp.package_name ILIKE $2 OR cp.package_code ILIKE $2
         OR l.emirate ILIKE $2 OR l.ga_id ILIKE $2 OR l.zone_id ILIKE $2
+        OR l.full_address ILIKE $2 OR l.country ILIKE $2 OR l.postal_code ILIKE $2
         OR EXISTS (
           SELECT 1 FROM location_offer_discounts lod
           JOIN catalog_discounts cd ON cd.id = lod.discount_id
           WHERE lod.offer_id = lo.id AND cd.discount_name ILIKE $2
         ))`;
-    const locationCondition = `
-      ($1 = '' OR l.building ILIKE $2 OR l.zone_name ILIKE $2 OR l.package ILIKE $2
-        OR l.emirate ILIKE $2 OR l.ga_id ILIKE $2 OR l.zone_id ILIKE $2 OR l.area_type ILIKE $2)`;
     const combined = `
-      WITH pkg_agg AS (
-        SELECT lp.location_id,
-               STRING_AGG(cp.package_name, ', ' ORDER BY cp.package_name) AS names
-          FROM location_packages lp
-          JOIN catalog_packages cp ON cp.id = lp.package_id
-         GROUP BY lp.location_id
-      ),
-      feed_rows AS (
+      WITH feed_rows AS (
         SELECT lo.id, lo.building, lo.zone_name, lo.location_category,
-               lo.offer_name, lo.description, lo.price, lo.discount_details,
+               lo.offer_name, co.offer_name AS catalog_offer_name, lo.description, lo.price, lo.discount_details,
                lo.valid_from, lo.valid_to, lo.active, lo.location_id, lo.package_id,
-               l.emirate, l.ga_id, l.zone_id, l.area_type,
+               lo.catalog_offer_id, l.emirate, l.ga_id, l.zone_id, l.area_type,
+               l.full_address, l.country, l.postal_code,
                cp.package_name, cp.package_code,
                COALESCE((
                  SELECT STRING_AGG(cd.discount_name, ', ' ORDER BY cd.discount_name)
@@ -964,37 +991,16 @@ router.get("/feeds", canManageOffers, async (req, res) => {
           FROM location_offers lo
           LEFT JOIN locations l ON l.id = lo.location_id
           LEFT JOIN catalog_packages cp ON cp.id = lo.package_id
+          LEFT JOIN catalog_offers co ON co.id = lo.catalog_offer_id
           ${feedWhere}
-      ),
-      location_rows AS (
-        SELECT NULL::uuid AS id, l.building, l.zone_name, l.package AS location_category,
-               '' AS offer_name, '' AS description, NULL::numeric AS price,
-               '' AS discount_details, NULL::date AS valid_from, NULL::date AS valid_to,
-               FALSE AS active, l.id AS location_id, NULL::uuid AS package_id,
-               l.emirate, l.ga_id, l.zone_id, l.area_type,
-               NULL::text AS package_name, NULL::text AS package_code,
-               '' AS discount_names, 0 AS discount_count,
-               FALSE AS has_feed,
-               COALESCE(pa.names, '') AS available_packages
-          FROM locations l
-          LEFT JOIN pkg_agg pa ON pa.location_id = l.id
-          WHERE BTRIM(l.building) <> ''
-            AND ${locationCondition}
-            AND NOT EXISTS (
-              SELECT 1 FROM location_offers lo
-              WHERE lo.location_id = l.id
-                 OR lo.location_key = ('["' || LOWER(BTRIM(l.building)) || '","' || LOWER(BTRIM(COALESCE(l.zone_name, ''))) || '","' || LOWER(BTRIM(COALESCE(l.package, ''))) || '"]')
-            )
       ),
       combined AS (
         SELECT * FROM feed_rows
-        UNION ALL
-        SELECT * FROM location_rows
       )`;
     const { rows: countRows } = await query(
       `${combined}
        SELECT COUNT(*)::int AS total,
-              COUNT(*) FILTER (WHERE has_feed)::int AS feeds_count
+              COUNT(*)::int AS feeds_count
          FROM combined`,
       [search, term]
     );
@@ -1045,9 +1051,9 @@ router.get("/offer-packages", canManageOffers, async (req, res) => {
 
 router.get("/catalog", canManageOffers, async (req, res) => {
   try {
-    const [{ rows: packages }, { rows: discounts }] = await Promise.all([
+    const [{ rows: packages }, { rows: discounts }, { rows: offers }] = await Promise.all([
       query(
-        `SELECT p.id, p.package_code, p.package_name, p.description, p.price, p.active,
+      `SELECT p.id, p.package_code, p.package_name, p.description, p.price, p.active,
            COUNT(DISTINCT pdl.discount_id)::int AS discount_count,
            COUNT(DISTINCT lo.location_key)::int AS location_count
          FROM catalog_packages p
@@ -1066,9 +1072,17 @@ router.get("/catalog", canManageOffers, async (req, res) => {
          LEFT JOIN location_offer_discounts lod ON lod.discount_id = d.id
          GROUP BY d.id
          ORDER BY d.discount_name`
+      ),
+      query(
+        `SELECT o.id, o.offer_code, o.offer_name, o.description, o.valid_from, o.valid_to, o.active,
+           COUNT(DISTINCT lo.id)::int AS feed_count
+         FROM catalog_offers o
+         LEFT JOIN location_offers lo ON lo.catalog_offer_id = o.id
+         GROUP BY o.id
+         ORDER BY o.offer_name`
       )
     ]);
-    res.json({ packages, discounts });
+    res.json({ packages, discounts, offers });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1080,6 +1094,7 @@ router.get("/catalog", canManageOffers, async (req, res) => {
 const locationFieldLimits = [
   ["building", 255], ["zone_name", 255], ["location_category", 50],
   ["ga_id", 100], ["area_type", 100], ["emirate", 100], ["zone_id", 50],
+  ["full_address", 2000], ["country", 100], ["postal_code", 30],
   ["retail_4_regions", 255], ["retail_16_areas", 255],
   ["residential_units", 100], ["taawun_project_code", 100],
   ["taawun_project_name", 255], ["zone_type", 100], ["sub_zone", 255], ["pis_area", 255]
@@ -1097,6 +1112,9 @@ router.post("/locations", canManageOffers, async (req, res) => {
       area_type: text(body.area_type),
       emirate: text(body.emirate),
       zone_id: text(body.zone_id),
+      full_address: text(body.full_address || body.address),
+      country: text(body.country),
+      postal_code: text(body.postal_code),
       retail_4_regions: text(body.retail_4_regions),
       retail_16_areas: text(body.retail_16_areas),
       residential_units: text(body.residential_units),
@@ -1143,23 +1161,25 @@ router.post("/locations", canManageOffers, async (req, res) => {
     const { rows } = await query(
       `INSERT INTO locations (
          building, zone_name, package, ga_id, area_type, emirate, zone_id,
+         full_address, country, postal_code,
          retail_4_regions, retail_16_areas, residential_units,
          taawun_project_code, taawun_project_name, zone_type, sub_zone, pis_area,
-         latitude, longitude
+         latitude, longitude, active
        ) VALUES (
          $1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''),
-         NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
-         NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''),
-         NULLIF($14, ''), NULLIF($15, ''), $16, $17
+         NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
+         NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''),
+         NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21
        )
        RETURNING id, building, zone_name, package AS location_category, ga_id,
-                 area_type, emirate, zone_id, latitude, longitude`,
+                 area_type, emirate, zone_id, full_address, country, postal_code, latitude, longitude, active`,
       [
         location.building, location.zone_name, location.location_category,
         location.ga_id, location.area_type, location.emirate, location.zone_id,
+        location.full_address, location.country, location.postal_code,
         location.retail_4_regions, location.retail_16_areas, location.residential_units,
         location.taawun_project_code, location.taawun_project_name, location.zone_type,
-        location.sub_zone, location.pis_area, location.latitude, location.longitude
+        location.sub_zone, location.pis_area, location.latitude, location.longitude, body.active !== false
       ]
     );
     res.status(201).json(rows[0]);
@@ -1220,10 +1240,10 @@ router.post("/packages", canManageOffers, async (req, res) => {
         }
       }
       const { rows } = await client.query(
-        `INSERT INTO catalog_packages (package_code, package_name, description, price)
-         VALUES (NULLIF($1, ''), $2, $3, $4)
+        `INSERT INTO catalog_packages (package_code, package_name, description, price, active)
+         VALUES (NULLIF($1, ''), $2, $3, $4, $5)
          RETURNING *`,
-        [packageCode, packageName, description, price]
+        [packageCode, packageName, description, price, body.active !== false]
       );
       if (locationId) {
         await client.query(
@@ -1288,16 +1308,58 @@ router.post("/discounts", canManageOffers, async (req, res) => {
       });
     }
     const { rows } = await query(
-      `INSERT INTO catalog_discounts (discount_code, discount_name, discount_details, valid_from, valid_to)
-       VALUES (NULLIF($1, ''), $2, $3, $4, $5)
+      `INSERT INTO catalog_discounts (discount_code, discount_name, discount_details, valid_from, valid_to, active)
+       VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6)
        RETURNING *`,
-      [discountCode, discountName, discountDetails, validFrom, validTo]
+      [discountCode, discountName, discountDetails, validFrom, validTo, body.active !== false]
     );
     res.status(201).json(rows[0]);
   } catch (error) {
     if (error.code === "23505") {
       return res.status(409).json({ error: "A discount with this code already exists" });
     }
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post("/catalog-offers", canManageOffers, async (req, res) => {
+  const body = req.body || {};
+  const offerName = String(body.offer_name || "").trim();
+  const offerCode = String(body.offer_code || "").trim();
+  const description = String(body.description || "").trim();
+  if (!offerName) return res.status(400).json({ error: "Offer name is required" });
+  if (offerName.length > 255 || offerCode.length > 100 || description.length > 5000) {
+    return res.status(400).json({ error: "Offer name, code or description exceeds its maximum allowed length" });
+  }
+  let validFrom;
+  let validTo;
+  try {
+    validFrom = parseDate(body.valid_from, 1, "valid_from");
+    validTo = parseDate(body.valid_to, 1, "valid_to");
+  } catch (error) {
+    return res.status(400).json({ error: error.message.replace(/^Row 1: /, "") });
+  }
+  if (validFrom && validTo && validTo < validFrom) {
+    return res.status(400).json({ error: "valid_to cannot be before valid_from" });
+  }
+  try {
+    const { rows: existing } = await query(
+      `SELECT id, offer_name, offer_code FROM catalog_offers
+        WHERE (LOWER(BTRIM(offer_code)) = LOWER($1) AND $1 <> '')
+           OR (LOWER(BTRIM(offer_name)) = LOWER($2)
+               AND ($1 = '' AND COALESCE(BTRIM(offer_code), '') = ''))
+        LIMIT 1`,
+      [offerCode, offerName]
+    );
+    if (existing.length) return res.status(409).json({ error: `This offer already exists (${existing[0].offer_name}).` });
+    const { rows } = await query(
+      `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to, active)
+       VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6) RETURNING *`,
+      [offerCode, offerName, description, validFrom, validTo, body.active !== false]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "An offer with this code already exists" });
     res.status(500).json({ error: error.message });
   }
 });
@@ -1310,6 +1372,7 @@ router.post("/link", canManageOffers, async (req, res) => {
   const body = req.body || {};
   const locationId = String(body.location_id || "").trim();
   const packageId = String(body.package_id || "").trim();
+  const catalogOfferId = String(body.catalog_offer_id || "").trim();
   const discountId = String(body.discount_id || "").trim();
   const offerNameOverride = String(body.offer_name || "").trim();
   const descriptionOverride = String(body.description || "").trim();
@@ -1320,7 +1383,10 @@ router.post("/link", canManageOffers, async (req, res) => {
   if (packageId && !uuidPattern.test(packageId)) {
     return res.status(400).json({ error: "Invalid package selected" });
   }
-  if (!packageId && !offerNameOverride) {
+  if (catalogOfferId && !uuidPattern.test(catalogOfferId)) {
+    return res.status(400).json({ error: "Invalid offer selected" });
+  }
+  if (!packageId && !catalogOfferId && !offerNameOverride) {
     return res.status(400).json({ error: "Package is required — select a saved package (or add one first)" });
   }
   if (discountId && !uuidPattern.test(discountId)) {
@@ -1387,15 +1453,28 @@ router.post("/link", canManageOffers, async (req, res) => {
       disc = discRes.rows[0];
     }
 
-    const finalOfferName = offerNameOverride || pkg?.package_name || "";
+    let catalogOffer = null;
+    if (catalogOfferId) {
+      const offerRes = await client.query(
+        "SELECT id, offer_name, description, valid_from, valid_to FROM catalog_offers WHERE id = $1 AND active = true",
+        [catalogOfferId]
+      );
+      if (!offerRes.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "Selected offer not found or inactive. Add or activate it first." });
+      }
+      catalogOffer = offerRes.rows[0];
+    }
+
+    const finalOfferName = offerNameOverride || catalogOffer?.offer_name || pkg?.package_name || "";
     if (!finalOfferName) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Package is required — select a saved package (or add one first)" });
     }
     const finalPrice = priceOverride !== null ? priceOverride : (pkg?.price ?? null);
-    const finalDescription = descriptionOverride || pkg?.description || "";
-    const finalValidFrom = validFromOverride || dateOnlyString(disc?.valid_from);
-    const finalValidTo = validToOverride || dateOnlyString(disc?.valid_to);
+    const finalDescription = descriptionOverride || catalogOffer?.description || pkg?.description || "";
+    const finalValidFrom = validFromOverride || dateOnlyString(catalogOffer?.valid_from) || dateOnlyString(disc?.valid_from);
+    const finalValidTo = validToOverride || dateOnlyString(catalogOffer?.valid_to) || dateOnlyString(disc?.valid_to);
     if (finalValidFrom && finalValidTo && finalValidTo < finalValidFrom) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "valid_to cannot be before valid_from" });
@@ -1424,13 +1503,13 @@ router.post("/link", canManageOffers, async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO location_offers (
          location_key, building, zone_name, location_category, offer_name,
-         description, price, discount_details, valid_from, valid_to, active, created_by, location_id, package_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, $11, $12, $13)
+         description, price, discount_details, valid_from, valid_to, active, created_by, location_id, package_id, catalog_offer_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, $11, $12, $13, $14)
        RETURNING *`,
       [
         locationKey, loc.building, loc.zone_name || "", loc.location_category || "",
         finalOfferName, finalDescription, finalPrice, discountDetails,
-        finalValidFrom, finalValidTo, req.user.id, locationId, packageId || null
+        finalValidFrom, finalValidTo, req.user.id, locationId, packageId || null, catalogOfferId || null
       ]
     );
     const createdOffer = rows[0];
@@ -1467,6 +1546,7 @@ router.post("/link", canManageOffers, async (req, res) => {
     res.status(201).json({
       ...createdOffer,
       package_name: pkg?.package_name || null,
+      catalog_offer_name: catalogOffer?.offer_name || null,
       discount_name: disc?.discount_name || null
     });
   } catch (error) {
@@ -1480,8 +1560,126 @@ router.post("/link", canManageOffers, async (req, res) => {
   }
 });
 
+router.put("/locations/:id", canManageOffers, async (req, res) => {
+  if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid location id" });
+  const body = req.body || {};
+  const values = {
+    building: String(body.building || "").trim(), zone_name: String(body.zone_name || "").trim(),
+    category: String(body.location_category || "").trim(), ga_id: String(body.ga_id || "").trim(),
+    area_type: String(body.area_type || "").trim(), emirate: String(body.emirate || "").trim(),
+    zone_id: String(body.zone_id || "").trim(), full_address: String(body.full_address || "").trim(),
+    country: String(body.country || "").trim(), postal_code: String(body.postal_code || "").trim()
+  };
+  if (!values.building) return res.status(400).json({ error: "Location name is required" });
+  try {
+    const { rows } = await query(
+      `UPDATE locations SET building=$1, zone_name=NULLIF($2,''), package=NULLIF($3,''),
+         ga_id=NULLIF($4,''), area_type=NULLIF($5,''), emirate=NULLIF($6,''), zone_id=NULLIF($7,''),
+         full_address=NULLIF($8,''), country=NULLIF($9,''), postal_code=NULLIF($10,''), active=$11
+       WHERE id=$12
+       RETURNING id, building, zone_name, package AS location_category, ga_id, area_type,
+         emirate, zone_id, full_address, country, postal_code, active`,
+      [values.building, values.zone_name, values.category, values.ga_id, values.area_type,
+        values.emirate, values.zone_id, values.full_address, values.country, values.postal_code,
+        body.active !== false, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Location not found" });
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(error.code === "23505" ? 409 : 500).json({ error: error.code === "23505" ? "A matching location already exists" : error.message });
+  }
+});
+
+router.put("/packages/:id", canManageOffers, async (req, res) => {
+  if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid package id" });
+  const body = req.body || {};
+  const name = String(body.package_name || "").trim();
+  const code = String(body.package_code || "").trim();
+  const description = String(body.description || "").trim();
+  const price = body.price === "" || body.price == null ? null : Number(body.price);
+  if (!name) return res.status(400).json({ error: "Package name is required" });
+  if (price !== null && (!Number.isFinite(price) || price < 0 || price > 99999999.99)) return res.status(400).json({ error: "Invalid package price" });
+  try {
+    const { rows } = await query(
+      `UPDATE catalog_packages SET package_name=$1, package_code=NULLIF($2,''), description=$3,
+         price=$4, active=$5, updated_at=CURRENT_TIMESTAMP WHERE id=$6 RETURNING *`,
+      [name, code, description, price, body.active !== false, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Package not found" });
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(error.code === "23505" ? 409 : 500).json({ error: error.code === "23505" ? "Package code already exists" : error.message });
+  }
+});
+
+router.put("/discounts/:id", canManageOffers, async (req, res) => {
+  if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid discount id" });
+  const body = req.body || {};
+  const name = String(body.discount_name || "").trim();
+  const code = String(body.discount_code || "").trim();
+  const details = String(body.discount_details || "").trim();
+  if (!name || details.length > 255) return res.status(400).json({ error: "Discount name is required and details must be under 255 characters" });
+  let fromDate, toDate;
+  try { fromDate = parseDate(body.valid_from, 1, "valid_from"); toDate = parseDate(body.valid_to, 1, "valid_to"); }
+  catch (error) { return res.status(400).json({ error: error.message.replace(/^Row 1: /, "") }); }
+  if (fromDate && toDate && toDate < fromDate) return res.status(400).json({ error: "valid_to cannot be before valid_from" });
+  try {
+    const { rows } = await query(
+      `UPDATE catalog_discounts SET discount_name=$1, discount_code=NULLIF($2,''), discount_details=$3,
+         valid_from=$4, valid_to=$5, active=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$7 RETURNING *`,
+      [name, code, details, fromDate, toDate, body.active !== false, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Discount not found" });
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(error.code === "23505" ? 409 : 500).json({ error: error.code === "23505" ? "Discount code already exists" : error.message });
+  }
+});
+
+router.put("/catalog-offers/:id", canManageOffers, async (req, res) => {
+  if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid offer id" });
+  const body = req.body || {};
+  const name = String(body.offer_name || "").trim();
+  const code = String(body.offer_code || "").trim();
+  const description = String(body.description || "").trim();
+  if (!name) return res.status(400).json({ error: "Offer name is required" });
+  let fromDate, toDate;
+  try { fromDate = parseDate(body.valid_from, 1, "valid_from"); toDate = parseDate(body.valid_to, 1, "valid_to"); }
+  catch (error) { return res.status(400).json({ error: error.message.replace(/^Row 1: /, "") }); }
+  if (fromDate && toDate && toDate < fromDate) return res.status(400).json({ error: "valid_to cannot be before valid_from" });
+  try {
+    const { rows } = await query(
+      `UPDATE catalog_offers SET offer_name=$1, offer_code=NULLIF($2,''), description=$3,
+         valid_from=$4, valid_to=$5, active=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$7 RETURNING *`,
+      [name, code, description, fromDate, toDate, body.active !== false, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Offer not found" });
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(error.code === "23505" ? 409 : 500).json({ error: error.code === "23505" ? "Offer code already exists" : error.message });
+  }
+});
+
 // Delete separately-added catalog records. Agar record kisi Location Offer
 // ke sath link hai to pehle wo offer delete karna hoga — guard 409 deta hai.
+router.delete("/catalog-offers/:id", canManageOffers, async (req, res) => {
+  if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid offer id" });
+  try {
+    const { rows } = await query(
+      "SELECT COUNT(*)::int AS feed_count FROM location_offers WHERE catalog_offer_id = $1",
+      [req.params.id]
+    );
+    if (rows[0].feed_count > 0) {
+      return res.status(409).json({ error: `This offer is linked with ${rows[0].feed_count} feed(s). Delete those feeds first.` });
+    }
+    const { rowCount } = await query("DELETE FROM catalog_offers WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: "Offer not found" });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.delete("/packages/:id", canManageOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid package id" });
   try {
@@ -1544,6 +1742,31 @@ router.delete("/locations/:id", canManageOffers, async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+router.post("/locations/bulk-delete", canManageOffers, async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))] : [];
+  if (!ids.length || ids.length > 500 || ids.some(id => !uuidPattern.test(id))) {
+    return res.status(400).json({ error: "Select between 1 and 500 valid locations" });
+  }
+  const deleted = [];
+  const failed = [];
+  for (const id of ids) {
+    try {
+      const { rows } = await query(
+        `SELECT (SELECT COUNT(*)::int FROM location_offers WHERE location_id = $1)
+                + (SELECT COUNT(*)::int FROM location_packages WHERE location_id = $1) AS link_count`, [id]
+      );
+      if (rows[0].link_count > 0) {
+        failed.push({ id, error: `Linked with ${rows[0].link_count} offer/package record(s)` });
+        continue;
+      }
+      const result = await query("DELETE FROM locations WHERE id = $1", [id]);
+      if (result.rowCount) deleted.push(id);
+      else failed.push({ id, error: "Location not found" });
+    } catch (error) { failed.push({ id, error: error.message }); }
+  }
+  res.json({ deleted, failed });
+});
+
 router.get("/manage", canManageOffers, async (req, res) => {
   const building = String(req.query.building || "").trim();
   const zoneName = String(req.query.zone_name || "").trim();
@@ -1943,6 +2166,136 @@ router.delete("/:id", canManageOffers, async (req, res) => {
   }
 });
 
+router.post("/import-catalog/:entity", canManageOffers, binaryUpload, async (req, res) => {
+  const entity = String(req.params.entity || "").toLowerCase();
+  if (!["location", "package", "offer", "discount"].includes(entity)) {
+    return res.status(400).json({ error: "Choose a valid catalog type" });
+  }
+  if (!Buffer.isBuffer(req.body) || !req.body.length) {
+    return res.status(400).json({ error: "Upload a non-empty Excel or CSV file" });
+  }
+  let records;
+  try {
+    const workbook = XLSX.read(req.body, { type: "buffer", cellDates: true, dense: true });
+    records = workbook.SheetNames.flatMap(sheetName =>
+      XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" }).map(row => {
+        const fields = {};
+        for (const [key, value] of Object.entries(row)) fields[normalizeHeader(key)] = value;
+        const pick = (...keys) => {
+          for (const key of keys) if (String(fields[key] ?? "").trim()) return String(fields[key]).trim();
+          return "";
+        };
+        if (entity === "location") return {
+          building: pick("building", "building_name", "tower", "community", "location"),
+          zone_name: pick("zone_name", "zone", "area", "area_name"),
+          location_category: pick("location_category", "category", "location_type", "area_type"),
+          full_address: pick("full_address", "complete_address", "address_line", "street_address"),
+          country: pick("country", "country_name"),
+          emirate: pick("emirate", "city"),
+          postal_code: pick("postal_code", "postcode", "zip", "zip_code"),
+          zone_id: pick("zone_id", "zoneid"),
+          ga_id: pick("ga_id", "gaid")
+        };
+        if (entity === "package") return {
+          packageName: pick("package_name", "package", "plan_name", "name"),
+          packageCode: pick("package_code", "code", "sku"),
+          description: pick("description", "package_description", "details"),
+          price: fields.price || fields.monthly_price || fields.amount || ""
+        };
+        if (entity === "offer") return {
+          offerName: pick("offer_name", "catalog_offer_name", "name"),
+          offerCode: pick("offer_code", "code"),
+          description: pick("description", "offer_description", "details"),
+          validFrom: pick("valid_from", "start_date"),
+          validTo: pick("valid_to", "end_date", "expiry_date")
+        };
+        return {
+          discountName: pick("discount_name", "promotion_name", "promo_name", "name"),
+          discountCode: pick("discount_code", "promo_code", "code"),
+          discountDetails: pick("discount_details", "details", "discount", "promotion"),
+          validFrom: pick("valid_from", "start_date"),
+          validTo: pick("valid_to", "end_date", "expiry_date")
+        };
+      })
+    ).filter(record => Object.values(record).some(value => String(value ?? "").trim()));
+    if (!records.length) return res.status(400).json({ error: "The file has no data rows for this catalog" });
+  } catch (error) {
+    return res.status(400).json({ error: `Could not read the uploaded file: ${error.message}` });
+  }
+
+  let client;
+  try {
+    client = await getClient();
+    await client.query("BEGIN");
+    let created = 0;
+    let updated = 0;
+    for (let index = 0; index < records.length; index++) {
+      const row = records[index];
+      if (entity === "location") {
+        if (!row.building) throw new Error(`Row ${index + 2}: building is required`);
+        if (row.building.length > 255 || row.zone_name.length > 255 || row.location_category.length > 50 ||
+            row.full_address.length > 2000 || row.country.length > 100 || row.postal_code.length > 30) {
+          throw new Error(`Row ${index + 2}: a location field exceeds its maximum length`);
+        }
+        const existing = await client.query(
+          `SELECT id FROM locations WHERE LOWER(BTRIM(building)) = LOWER($1)
+            AND LOWER(BTRIM(COALESCE(zone_name, ''))) = LOWER($2)
+            AND LOWER(BTRIM(COALESCE(package, ''))) = LOWER($3) LIMIT 1`,
+          [row.building, row.zone_name, row.location_category]
+        );
+        if (existing.rows.length) {
+          await client.query(
+            `UPDATE locations SET full_address = COALESCE(NULLIF($1, ''), full_address),
+               country = COALESCE(NULLIF($2, ''), country), postal_code = COALESCE(NULLIF($3, ''), postal_code),
+               emirate = COALESCE(NULLIF($4, ''), emirate), zone_id = COALESCE(NULLIF($5, ''), zone_id),
+               ga_id = COALESCE(NULLIF($6, ''), ga_id)
+             WHERE id = $7`,
+            [row.full_address, row.country, row.postal_code, row.emirate, row.zone_id, row.ga_id, existing.rows[0].id]
+          );
+          updated++;
+        } else {
+          await client.query(
+            `INSERT INTO locations (building, zone_name, package, full_address, country, postal_code, emirate, zone_id, ga_id)
+             VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7, $8, $9)`,
+            [row.building, row.zone_name, row.location_category, row.full_address, row.country, row.postal_code, row.emirate, row.zone_id, row.ga_id]
+          );
+          created++;
+        }
+      } else if (entity === "package") {
+        if (!row.packageName) throw new Error(`Row ${index + 2}: package_name is required`);
+        const saved = await savePackageCatalogRow(client, {
+          ...row,
+          price: parsePrice(row.price, index + 2)
+        });
+        saved.created ? created++ : updated++;
+      } else if (entity === "offer") {
+        if (!row.offerName) throw new Error(`Row ${index + 2}: offer_name is required`);
+        const saved = await saveOfferCatalogRow(client, {
+          ...row,
+          validFrom: parseDate(row.validFrom, index + 2, "valid_from"),
+          validTo: parseDate(row.validTo, index + 2, "valid_to")
+        });
+        saved.created ? created++ : updated++;
+      } else {
+        if (!row.discountName) throw new Error(`Row ${index + 2}: discount_name is required`);
+        const saved = await saveDiscountCatalogRow(client, {
+          ...row,
+          validFrom: parseDate(row.validFrom, index + 2, "valid_from"),
+          validTo: parseDate(row.validTo, index + 2, "valid_to")
+        });
+        saved.created ? created++ : updated++;
+      }
+    }
+    await client.query("COMMIT");
+    res.status(201).json({ entity, created, updated });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK");
+    res.status(400).json({ error: error.message });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.post("/import", canManageOffers, binaryUpload, async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
     return res.status(400).json({ error: "Upload a non-empty Excel or CSV file" });
@@ -2035,7 +2388,7 @@ router.post("/import", canManageOffers, binaryUpload, async (req, res) => {
              location_key, building, zone_name, category, ga_id, area_type,
              retail_4_regions, retail_16_areas, emirate, zone_id,
              taawun_project_code, taawun_project_name, zone_type, sub_zone, pis_area,
-             residential_units, latitude, longitude
+              residential_units, latitude, longitude, active
            )
          ),
          updated AS (

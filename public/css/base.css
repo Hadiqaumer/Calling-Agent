@@ -2,7 +2,8 @@
 
 body {
   margin: 0;
-  background: linear-gradient(135deg, #dff3e9 0%, #e8e0f7 55%, #fdebe3 100%) fixed;
+  /* background: linear-gradient(135deg, #dff3e9 0%, #e8e0f7 55%, #fdebe3 100%) fixed; */
+background-image: url(images/bg.jpg);
   color: var(--ink);
   font-family: Inter, Segoe UI, Arial, sans-serif;
   font-size: 14px;

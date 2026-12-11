@@ -299,10 +299,17 @@ const API = {
     }).toString()}`),
     create: (data) => api("/offers", { method: "POST", body: JSON.stringify(data) }),
     createLocation: (data) => api("/offers/locations", { method: "POST", body: JSON.stringify(data) }),
+    updateLocation: (id, data) => api(`/offers/locations/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deleteLocation: (id) => api(`/offers/locations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    bulkDeleteLocations: (ids) => api("/offers/locations/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
     createPackage: (data) => api("/offers/packages", { method: "POST", body: JSON.stringify(data) }),
+    updatePackage: (id, data) => api(`/offers/packages/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deletePackage: (id) => api(`/offers/packages/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    createCatalogOffer: (data) => api("/offers/catalog-offers", { method: "POST", body: JSON.stringify(data) }),
+    updateCatalogOffer: (id, data) => api(`/offers/catalog-offers/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
+    deleteCatalogOffer: (id) => api(`/offers/catalog-offers/${encodeURIComponent(id)}`, { method: "DELETE" }),
     createDiscount: (data) => api("/offers/discounts", { method: "POST", body: JSON.stringify(data) }),
+    updateDiscount: (id, data) => api(`/offers/discounts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deleteDiscount: (id) => api(`/offers/discounts/${encodeURIComponent(id)}`, { method: "DELETE" }),
     linkOffer: (data) => api("/offers/link", { method: "POST", body: JSON.stringify(data) }),
     bulk: (data) => api("/offers/bulk", { method: "POST", body: JSON.stringify(data) }),
@@ -334,6 +341,27 @@ const API = {
           : "";
         throw new Error(`${data.error || data.message || `HTTP ${response.status}`}${rowErrors}${conflicts}`);
       }
+      return data;
+    },
+    importCatalogFile: async (entity, file) => {
+      const response = await fetch(`${API_BASE}/api/offers/import-catalog/${encodeURIComponent(entity)}`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${getToken()}`,
+          "Content-Type": "application/octet-stream"
+        },
+        body: file
+      });
+      if (response.status === 401) {
+        localStorage.removeItem("leadguard_token");
+        localStorage.removeItem("leadguard_user");
+        window.location.href = "/login.html";
+        throw new Error("Session expired");
+      }
+      const data = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : await response.text();
+      if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
       return data;
     }
   },

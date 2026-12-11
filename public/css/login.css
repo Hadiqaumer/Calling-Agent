@@ -1,12 +1,30 @@
 .login-page {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #dff3e9 0%, #e8e0f7 55%, #fdebe3 100%);
+  background-image: url("/images/login-bg.jpg");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   padding: 20px;
 }
 
+.login-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, #dff3e9 0%, #e8e0f7 55%, #fdebe3 100%);
+  opacity: 1;
+}
+
 .login-card {
+  position: relative;
+  z-index: 1;
   background: #fff;
   padding: 40px;
   border-radius: 16px;

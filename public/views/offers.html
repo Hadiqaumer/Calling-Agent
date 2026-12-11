@@ -1,93 +1,23 @@
 <section id="offersView" class="view">
   <div class="panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Area-based catalog</p>
-        <h3>Location Offers</h3>
-        <p class="offers-page-subtitle">Manage locations, packages, discounts and the offers that connect them.</p>
-      </div>
-      <div class="panel-actions">
-        <div class="dropdown" id="feedMenuDropdown">
-          <button type="button" class="btn-primary dropdown-toggle" aria-haspopup="true" aria-expanded="false" aria-label="Feed options">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Feed</span>
-            <svg class="dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="dropdown-menu" role="menu" aria-label="Feed options">
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="feed-manual">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-              <span>By Manually</span>
-            </button>
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="feed-sheet">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
-              <span>By Sheet</span>
-            </button>
-          </div>
-        </div>
-        <div class="dropdown" id="locationMenuDropdown">
-          <button type="button" class="btn-secondary dropdown-toggle" aria-haspopup="true" aria-expanded="false" aria-label="Location options">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Location</span>
-            <svg class="dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="dropdown-menu" role="menu" aria-label="Location options">
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="location-manual">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-              <span>By Manually</span>
-            </button>
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="location-sheet">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
-              <span>By Sheet</span>
-            </button>
-          </div>
-        </div>
-        <div class="dropdown" id="packageMenuDropdown">
-          <button type="button" class="btn-secondary dropdown-toggle" aria-haspopup="true" aria-expanded="false" aria-label="Package options">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Package</span>
-            <svg class="dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="dropdown-menu" role="menu" aria-label="Package options">
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="package-manual">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-              <span>By Manually</span>
-            </button>
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="package-sheet">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
-              <span>By Sheet</span>
-            </button>
-          </div>
-        </div>
-        <div class="dropdown" id="discountMenuDropdown">
-          <button type="button" class="btn-secondary dropdown-toggle" aria-haspopup="true" aria-expanded="false" aria-label="Discount options">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Discount</span>
-            <svg class="dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="dropdown-menu" role="menu" aria-label="Discount options">
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="discount-manual">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-              <span>By Manually</span>
-            </button>
-            <button type="button" class="dropdown-item" role="menuitem" data-menu="discount-sheet">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
-              <span>By Sheet</span>
-            </button>
-          </div>
-        </div>
-        <button type="button" class="btn-secondary" id="btnAddCategory" aria-label="Add Category">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span>Add Category</span>
-        </button>
-      </div>
+    <div class="panel-header offers-main-heading">
+      <div><p class="eyebrow">AREA-BASED CATALOG</p><h3>Location Offers</h3><p class="offers-page-subtitle">Manage locations, packages, offers and discounts in one place.</p></div>
+      <button type="button" class="btn-primary btnOpenLinkOfferModal offers-add-feed" data-open-feed="true">Add Feed</button>
+    </div>
+    <div class="offer-actionbar" aria-label="Add catalog records">
+      <div class="dropdown" id="locationMenuDropdown"><button type="button" class="btn-secondary dropdown-toggle">＋ Location <span>⌄</span></button><div class="dropdown-menu"><button type="button" class="dropdown-item" data-menu="location-manual">By Manual</button><button type="button" class="dropdown-item" data-menu="location-sheet">By Sheet</button></div></div>
+      <div class="dropdown" id="packageMenuDropdown"><button type="button" class="btn-secondary dropdown-toggle">＋ Package <span>⌄</span></button><div class="dropdown-menu"><button type="button" class="dropdown-item" data-menu="package-manual">By Manual</button><button type="button" class="dropdown-item" data-menu="package-sheet">By Sheet</button></div></div>
+      <div class="dropdown" id="offerMenuDropdown"><button type="button" class="btn-secondary dropdown-toggle">＋ Offer <span>⌄</span></button><div class="dropdown-menu"><button type="button" class="dropdown-item" data-menu="offer-manual">By Manual</button><button type="button" class="dropdown-item" data-menu="offer-sheet">By Sheet</button></div></div>
+      <div class="dropdown" id="discountMenuDropdown"><button type="button" class="btn-secondary dropdown-toggle">＋ Discount <span>⌄</span></button><div class="dropdown-menu"><button type="button" class="dropdown-item" data-menu="discount-manual">By Manual</button><button type="button" class="dropdown-item" data-menu="discount-sheet">By Sheet</button></div></div>
     </div>
 
     <!-- Tab Navigation -->
     <div class="tab-nav" role="tablist" aria-label="Offers tabs">
-      <button type="button" role="tab" class="tab-btn active" data-tab="offers" aria-selected="true" aria-controls="tabpanel-offers">Offers</button>
-      <button type="button" role="tab" class="tab-btn" data-tab="catalog" aria-selected="false" aria-controls="tabpanel-catalog">Catalog</button>
-      <button type="button" role="tab" class="tab-btn" data-tab="imports" aria-selected="false" aria-controls="tabpanel-imports">Imports</button>
+      <button type="button" role="tab" class="tab-btn active" data-tab="offers" aria-selected="true" aria-controls="tabpanel-offers">All Feeds</button>
       <button type="button" role="tab" class="tab-btn" data-tab="locations" aria-selected="false" aria-controls="tabpanel-locations">Locations</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="packages" aria-selected="false" aria-controls="tabpanel-packages">Packages</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="offerCatalog" aria-selected="false" aria-controls="tabpanel-offerCatalog">Offers</button>
+      <button type="button" role="tab" class="tab-btn" data-tab="discounts" aria-selected="false" aria-controls="tabpanel-discounts">Discounts</button>
     </div>
 
     <!-- Tab Panels -->
@@ -240,35 +170,28 @@
       </div>
 
       <!-- Catalog Tab -->
-      <div role="tabpanel" id="tabpanel-catalog" class="tab-panel" aria-labelledby="tab-catalog" hidden>
-        <div class="panel-header" style="margin-bottom: 16px;">
-          <div>
-            <p class="eyebrow">Imported records</p>
-            <h3>Package &amp; Discount Catalog</h3>
-          </div>
-          <div class="panel-actions">
-            <button id="btnOpenPackageModal" type="button" class="secondary">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              <span>Add Package</span>
-            </button>
-            <button id="btnOpenDiscountModal" type="button" class="secondary">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              <span>Add Discount</span>
-            </button>
-            <button id="refreshOfferCatalog" type="button" class="secondary">Refresh</button>
-          </div>
-        </div>
-        <div id="offerCatalogStatus" class="result-text" role="status" aria-live="polite">Loading package and discount catalog...</div>
-        <div class="grid-2">
-          <div>
-            <h4>Packages</h4>
-            <div id="packageCatalogTable" class="table-wrap"></div>
-          </div>
-          <div>
-            <h4>Discounts</h4>
-            <div id="discountCatalogTable" class="table-wrap"></div>
-          </div>
-        </div>
+      <div role="tabpanel" id="tabpanel-packages" class="tab-panel" aria-labelledby="tab-packages" hidden>
+        <section class="panel">
+          <div class="panel-header"><div><p class="eyebrow">PACKAGE CATALOG</p><h3>Packages</h3></div><button id="refreshOfferCatalog" type="button" class="secondary">Refresh</button></div>
+          <div id="packageCatalogStatus" class="result-text" role="status" aria-live="polite"></div>
+          <div id="packageCatalogTable" class="table-wrap"></div>
+        </section>
+      </div>
+
+      <div role="tabpanel" id="tabpanel-offerCatalog" class="tab-panel" aria-labelledby="tab-offerCatalog" hidden>
+        <section class="panel">
+          <div class="panel-header"><div><p class="eyebrow">OFFER CATALOG</p><h3>Offers</h3></div></div>
+          <div id="offersCatalogStatus" class="result-text" role="status" aria-live="polite"></div>
+          <div id="offersCatalogTable" class="table-wrap"></div>
+        </section>
+      </div>
+
+      <div role="tabpanel" id="tabpanel-discounts" class="tab-panel" aria-labelledby="tab-discounts" hidden>
+        <section class="panel">
+          <div class="panel-header"><div><p class="eyebrow">DISCOUNT CATALOG</p><h3>Discounts</h3></div></div>
+          <div id="discountCatalogStatus" class="result-text" role="status" aria-live="polite"></div>
+          <div id="discountCatalogTable" class="table-wrap"></div>
+        </section>
       </div>
 
       <!-- Imports Tab -->
@@ -307,6 +230,10 @@
             <button id="showPackageTableBtn" type="button" class="secondary">View All Packages Table</button>
           </div>
         </div>
+        <div class="button-row location-bulk-actions" style="justify-content:space-between;align-items:center;">
+          <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="locationSelectAll" style="width:auto;"> Select all on this page</label>
+          <button id="bulkDeleteLocationsBtn" type="button" class="secondary" disabled>Delete selected (<span id="selectedLocationCount">0</span>)</button>
+        </div>
         <div id="locationManagementStatus" class="result-text" role="status" aria-live="polite">Loading locations...</div>
         <div id="locationManagementTable" class="table-wrap"></div>
       </div>
@@ -318,32 +245,36 @@
 <div id="modalAddLocation" class="modal-overlay" style="display:none;">
   <div class="modal" style="max-width:520px;">
     <div class="modal-header">
-      <h3>Add New Location</h3>
+      <h3 id="locModalTitle">Add New Location</h3>
       <button class="modal-close" data-close-modal="modalAddLocation">&times;</button>
     </div>
     <div class="modal-body">
       <form id="formAddLocation">
         <label class="field">
-          <span>Building / Community Name *</span>
-          <input type="text" id="locBuilding" required placeholder="e.g. Marina Gate 1">
+          <span>Location name *</span>
+          <input type="search" id="locBuilding" required autocomplete="off" placeholder="Search or enter a building / location">
         </label>
-        <label class="field">
-          <span>Zone / Area Name</span>
-          <input type="text" id="locZoneName" placeholder="e.g. Dubai Marina">
-        </label>
+        <div id="locationSuggestionList" class="offer-location-results" style="display:none;"></div>
+        <div class="grid-2">
+          <label class="field"><span>Area</span><input type="text" id="locZoneName" placeholder="Area / community"></label>
+          <label class="field"><span>Zone</span><input type="text" id="locZoneId" placeholder="Zone name or ID"></label>
+        </div>
+        <label class="field"><span>Complete address</span><textarea id="locFullAddress" rows="2" maxlength="2000" placeholder="Street, building, area"></textarea></label>
+        <div class="grid-2">
+          <label class="field"><span>Country</span><input type="text" id="locCountry" placeholder="Country"></label>
+          <label class="field"><span>Postal code</span><input type="text" id="locPostalCode" maxlength="30" placeholder="Postal code"></label>
+        </div>
         <label class="field">
           <span>Location Category / Type</span>
           <input type="text" id="locCategory" placeholder="e.g. Residential, Retail, Off-plan">
         </label>
+        <label class="field"><span>Status</span><select id="locActive"><option value="true">Active</option><option value="false">Draft</option></select></label>
         <div class="grid-2">
           <label class="field">
             <span>Emirate</span>
             <input type="text" id="locEmirate" placeholder="e.g. Dubai">
           </label>
-          <label class="field">
-            <span>Zone ID</span>
-            <input type="text" id="locZoneId" placeholder="e.g. ZN-04">
-          </label>
+          <div></div>
         </div>
         <div class="grid-2">
           <label class="field">
@@ -357,9 +288,38 @@
         </div>
         <div class="modal-footer" style="margin-top:16px;padding:0;">
           <button type="button" class="secondary" data-close-modal="modalAddLocation">Cancel</button>
-          <button type="submit" class="primary" style="background:#2563eb;">Save Location</button>
+          <button type="submit" id="locSubmitBtn" class="primary" style="background:#2563eb;">Save Location</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Add Offer Catalog Entry -->
+<div id="modalAddOffer" class="modal-overlay" style="display:none;">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-header"><h3 id="catalogOfferModalTitle">Add Offer</h3><button class="modal-close" data-close-modal="modalAddOffer">&times;</button></div>
+    <div class="modal-body">
+      <form id="formAddOffer">
+        <label class="field"><span>Offer name *</span><input id="catalogOfferName" required maxlength="255" placeholder="Offer name"></label>
+        <div class="grid-2"><label class="field"><span>Offer code</span><input id="catalogOfferCode" maxlength="100" placeholder="Optional code"></label><label class="field"><span>Valid from</span><input id="catalogOfferFrom" type="date"></label></div>
+        <div class="grid-2"><label class="field"><span>Valid until</span><input id="catalogOfferTo" type="date"></label><label class="field"><span>Description</span><input id="catalogOfferDescription" maxlength="5000" placeholder="Offer details"></label></div>
+        <label class="field"><span>Status</span><select id="catalogOfferActive"><option value="true">Active</option><option value="false">Draft</option></select></label>
+        <div class="modal-footer"><button type="button" class="secondary" data-close-modal="modalAddOffer">Cancel</button><button type="submit" id="catalogOfferSubmitBtn" class="primary">Save Offer</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Upload Catalog File -->
+<div id="modalImportEntity" class="modal-overlay" style="display:none;">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header"><h3 id="importEntityTitle">Upload file</h3><button class="modal-close" data-close-modal="modalImportEntity">&times;</button></div>
+    <div class="modal-body">
+      <p id="importEntityHint" class="result-text">Choose an Excel or CSV file to import.</p>
+      <label class="field"><span>Excel / CSV file</span><input id="catalogImportFile" type="file" accept=".xlsx,.xls,.csv"></label>
+      <div id="catalogImportStatus" class="result-text" role="status" aria-live="polite"></div>
+      <div class="modal-footer"><button type="button" class="secondary" data-close-modal="modalImportEntity">Close</button><button type="button" class="primary" id="catalogImportSubmit">Upload and save</button></div>
     </div>
   </div>
 </div>
@@ -368,7 +328,7 @@
 <div id="modalAddPackage" class="modal-overlay" style="display:none;">
   <div class="modal" style="max-width:520px;">
     <div class="modal-header">
-      <h3>Add New Catalog Package</h3>
+      <h3 id="pkgModalTitle">Add New Catalog Package</h3>
       <button class="modal-close" data-close-modal="modalAddPackage">&times;</button>
     </div>
     <div class="modal-body">
@@ -391,6 +351,7 @@
           <span>Description</span>
           <textarea id="pkgDescription" rows="3" placeholder="Package features, speed, terms..."></textarea>
         </label>
+        <label class="field"><span>Status</span><select id="pkgActive"><option value="true">Active</option><option value="false">Draft</option></select></label>
         <label class="field">
           <span>Location (optional — ye package is location par available hoga)</span>
           <input type="search" id="pkgLocationSearch" autocomplete="off" placeholder="Building, zone ya area type karein (kam az kam 2 huruf) — phir result par click karein">
@@ -400,7 +361,7 @@
         <input type="hidden" id="pkgLocationId">
         <div class="modal-footer" style="margin-top:16px;padding:0;">
           <button type="button" class="secondary" data-close-modal="modalAddPackage">Cancel</button>
-          <button type="submit" class="primary" style="background:#059669;">Save Package</button>
+          <button type="submit" id="pkgSubmitBtn" class="primary" style="background:#059669;">Save Package</button>
         </div>
       </form>
     </div>
@@ -411,7 +372,7 @@
 <div id="modalAddDiscount" class="modal-overlay" style="display:none;">
   <div class="modal" style="max-width:520px;">
     <div class="modal-header">
-      <h3>Add New Catalog Discount</h3>
+      <h3 id="discModalTitle">Add New Catalog Discount</h3>
       <button class="modal-close" data-close-modal="modalAddDiscount">&times;</button>
     </div>
     <div class="modal-body">
@@ -438,9 +399,10 @@
             <input type="date" id="discValidTo">
           </label>
         </div>
+        <label class="field"><span>Status</span><select id="discActive"><option value="true">Active</option><option value="false">Draft</option></select></label>
         <div class="modal-footer" style="margin-top:16px;padding:0;">
           <button type="button" class="secondary" data-close-modal="modalAddDiscount">Cancel</button>
-          <button type="submit" class="primary" style="background:#d97706;">Save Discount</button>
+          <button type="submit" id="discSubmitBtn" class="primary" style="background:#d97706;">Save Discount</button>
         </div>
       </form>
     </div>
@@ -462,19 +424,22 @@
           <span>1. Search &amp; Select Location *</span>
           <input type="search" id="linkLocationSearch" autocomplete="off" placeholder="Building, zone ya area type karein (kam az kam 2 huruf) — phir result par click karein">
         </label>
+        <label class="field"><span>Select location *</span><select id="linkLocationSelect" style="width:100%;padding:8px;"><option value="">Search above, then choose a location...</option></select></label>
         <div id="linkLocationResults" class="offer-location-results" style="display:none;"></div>
         <div id="linkSelectedLocation" class="result-text" role="status">No location selected — pehle search karke ek location select karein.</div>
         <input type="hidden" id="linkLocationId">
 
         <label class="field">
-          <span id="linkPackageLabel">2. Select Package *</span>
-          <select id="linkPackageId" required style="width:100%;padding:8px;">
+          <span id="linkPackageLabel">2. Select Package</span>
+          <select id="linkPackageId" style="width:100%;padding:8px;">
             <option value="">Loading packages...</option>
           </select>
         </label>
 
+        <label class="field"><span>3. Select Offer *</span><select id="linkCatalogOfferId" required style="width:100%;padding:8px;"><option value="">Loading offers...</option></select></label>
+
         <label class="field">
-          <span>3. Select Discount (Optional)</span>
+          <span>4. Select Discount (Optional)</span>
           <select id="linkDiscountId" style="width:100%;padding:8px;">
             <option value="">No Discount</option>
           </select>
