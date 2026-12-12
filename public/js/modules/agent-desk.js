@@ -107,6 +107,37 @@ function renderAvailableOffersList(selectedOffer) {
   `;
 }
 
+function renderLocationPackages(packages) {
+  const container = document.getElementById("locationPackagesList");
+  if (!container) return;
+  if (!packages) {
+    container.innerHTML = "";
+    return;
+  }
+  if (!packages.length) {
+    container.innerHTML = '<p class="result-text">No package plans are assigned to this saved location.</p>';
+    return;
+  }
+  container.innerHTML = `
+    <div class="serviceability-offers-header"><strong>Available package plans</strong><span>${packages.length} plan${packages.length === 1 ? "" : "s"}</span></div>
+    <div class="serviceability-package-grid">${packages.map(plan => {
+      const description = String(plan.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      const promotionDetails = String(plan.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      return `<article class="serviceability-package-card">
+        <div class="serviceability-package-promotion">${escapeHtml(plan.promotion_names || "No offer or discount")}</div>
+        <div class="serviceability-package-content">
+          <strong>${escapeHtml(plan.package_name)}</strong>
+          ${plan.price !== null && plan.price !== "" ? `<span class="serviceability-package-price">${escapeHtml(plan.price)}</span>` : ""}
+          ${plan.package_code ? `<small>Package code: ${escapeHtml(plan.package_code)}</small>` : ""}
+          <small>Zone Type / Area Type / Category: ${escapeHtml(plan.location_category || "Not set")}</small>
+          ${plan.company_names ? `<small>Company: ${escapeHtml(plan.company_names)}</small>` : ""}
+          ${description ? `<p>${escapeHtml(description)}</p>` : ""}
+          ${promotionDetails ? `<p class="discount">${escapeHtml(promotionDetails)}</p>` : ""}
+        </div>
+      </article>`;
+    }).join("")}</div>`;
+}
+
 function renderServiceabilityStatus(message, type = "info") {
   const status = document.getElementById("serviceabilityStatus");
   if (!status) return;
@@ -130,7 +161,7 @@ function renderServiceabilityMatches(matches) {
         <strong>${escapeHtml(match.building || "Unnamed area")}</strong>
         <span>${escapeHtml(match.zone_name || "")}</span>
         ${categories.length ? `<span class="serviceability-categories">${categories.map(category => `<em>${escapeHtml(category)}</em>`).join("")}</span>` : ""}
-        <small>${match.matchType === "building" ? "Address match" : "Zone match"} · ${match.offers.length} package${match.offers.length === 1 ? "" : "s"}</small>
+        <small>${match.matchType === "building" ? "Address match" : "Zone match"} · ${(match.packages || []).length} package${(match.packages || []).length === 1 ? "" : "s"}</small>
       </button>
     `;
   }).join("");
@@ -148,11 +179,12 @@ async function selectServiceabilityMatch(match) {
   };
   applySelectedArea(area, false);
   availableLocationOffers = match.offers || [];
+  renderLocationPackages(match.packages || []);
   activeLocationOfferKey = makeAgentLocationOfferKey(area);
   renderLocationOfferSelection("");
-  setAgentMapStatus(match.offers.length
-    ? `${match.building} selected. ${match.offers.length} package${match.offers.length === 1 ? "" : "s"} available.`
-    : `${match.building} is covered, but no packages are configured yet.`);
+  setAgentMapStatus(match.packages?.length
+    ? `${match.building} selected. ${match.packages.length} package${match.packages.length === 1 ? "" : "s"} available.`
+    : `${match.building} is covered, but no packages are assigned yet.`);
   if (match.offers.length === 1) {
     renderLocationOfferSelection(match.offers[0].id);
   }
@@ -165,6 +197,7 @@ async function checkAddressServiceability(query) {
     currentServiceability = null;
     renderServiceabilityStatus("");
     renderServiceabilityMatches([]);
+    renderLocationPackages(null);
     return;
   }
   renderServiceabilityStatus("Checking service availability...");
@@ -179,6 +212,7 @@ async function checkAddressServiceability(query) {
     if (!result.serviceable || !result.matches?.length) {
       activeLocationOfferKey = null;
       availableLocationOffers = [];
+      renderLocationPackages(null);
       renderLocationOfferSelection("");
       return;
     }
@@ -190,6 +224,7 @@ async function checkAddressServiceability(query) {
     } else if (exactMatches.length > 1) {
       activeLocationOfferKey = null;
       availableLocationOffers = [];
+      renderLocationPackages(null);
       renderLocationOfferSelection("");
       renderSelectedOfferDetails(null, "Select the matching address to view its packages and discounts.");
     }
@@ -308,6 +343,76 @@ async function showAreaOffersPopup(area) {
     document.querySelector("#modalFooter").innerHTML =
       '<button type="button" data-action="closeAreaPlans">Close</button>';
     toast(`Location offers could not be loaded: ${error.message}`, "error");
+  }
+}
+
+async function showAreaOffersPopup(area) {
+  const building = String(area.building || "").trim();
+  const zoneName = String(area.zone_name || "").trim();
+  const category = String(area.location_category || area.package || "").trim();
+  const key = makeAgentLocationOfferKey({ building, zone_name: zoneName, location_category: category });
+  const requestId = ++areaOffersDialogSequence;
+  offerLoadSequence++;
+  const label = [building, zoneName].filter(Boolean).join(" · ");
+  const dialogTitle = `Package plans for ${label}`;
+  const isCurrentDialog = () => requestId === areaOffersDialogSequence
+    && document.querySelector("#modalOverlay").style.display === "grid"
+    && document.querySelector("#modalTitle").textContent === dialogTitle;
+  openModal(dialogTitle, '<p class="result-text">Loading package plans...</p>', '<button type="button" data-action="closeAreaPlans">Close</button>');
+
+  try {
+    const [offersResult, packagesResult] = await Promise.allSettled([
+      API.offers.byLocation(building, zoneName, category),
+      API.offers.packagePlansByLocation(building, zoneName, category)
+    ]);
+    if (!isCurrentDialog()) return;
+    if (packagesResult.status === "rejected") throw packagesResult.reason;
+    const offers = offersResult.status === "fulfilled" ? offersResult.value : [];
+    const packages = packagesResult.value;
+    availableLocationOffers = offers;
+    renderLocationPackages(packages);
+    activeLocationOfferKey = key;
+    const selectedOfferId = offers.some(offer => offer.id === currentLead?.offer_id) ? currentLead.offer_id : "";
+    renderLocationOfferSelection(selectedOfferId);
+
+    const packageCards = packages.map(plan => {
+      const description = String(plan.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      const promotionDetails = String(plan.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      return `<article class="serviceability-package-card">
+        <div class="serviceability-package-promotion">${escapeHtml(plan.promotion_names || "No offer or discount")}</div>
+        <div class="serviceability-package-content"><strong>${escapeHtml(plan.package_name)}</strong>
+          ${plan.price !== null && plan.price !== "" ? `<span class="serviceability-package-price">${escapeHtml(plan.price)}</span>` : ""}
+          ${plan.package_code ? `<small>Package code: ${escapeHtml(plan.package_code)}</small>` : ""}
+          <small>Zone Type / Area Type / Category: ${escapeHtml(plan.location_category || "Not set")}</small>
+          ${plan.company_names ? `<small>Company: ${escapeHtml(plan.company_names)}</small>` : ""}
+          ${description ? `<p>${escapeHtml(description)}</p>` : ""}
+          ${promotionDetails ? `<p class="discount">${escapeHtml(promotionDetails)}</p>` : ""}
+        </div>
+      </article>`;
+    }).join("");
+    const offerChoices = offers.map(offer => `
+      <label class="area-offer-choice">
+        <input type="radio" name="areaOfferChoice" value="${escapeHtml(offer.id)}" ${offer.id === selectedOfferId ? "checked" : ""}>
+        <span><strong>${escapeHtml(offer.offer_name)}</strong>
+          ${offer.description ? `<span class="area-offer-description">${escapeHtml(offer.description)}</span>` : ""}
+          ${offer.discount_details ? `<span><strong>Discount:</strong> ${escapeHtml(offer.discount_details)}</span>` : ""}
+          ${offer.price !== null && offer.price !== "" ? `<span><strong>Price:</strong> ${escapeHtml(offer.price)}</span>` : ""}
+          ${offer.valid_from || offer.valid_to ? `<span><strong>Validity:</strong> ${escapeHtml([offer.valid_from, offer.valid_to].filter(Boolean).join(" to "))}</span>` : ""}
+        </span>
+      </label>`).join("");
+    const body = document.querySelector("#modalBody");
+    const footer = document.querySelector("#modalFooter");
+    body.innerHTML = `${packages.length ? `<h4>Available package plans</h4><div class="serviceability-package-grid">${packageCards}</div>` : '<p class="result-text">No package plans are assigned to this saved location.</p>'}
+      ${offers.length ? `<h4>Location-specific quote offers</h4>${offerChoices}` : ""}`;
+    footer.innerHTML = offers.length
+      ? '<button type="button" data-action="closeAreaPlans">Close</button><button type="button" class="primary" data-action="selectAreaPlan">Use selected quote offer</button>'
+      : '<button type="button" data-action="closeAreaPlans">Close</button>';
+  } catch (error) {
+    if (!isCurrentDialog()) return;
+    renderLocationPackages(null);
+    document.querySelector("#modalBody").innerHTML = `<p class="error-text">Could not load package plans: ${escapeHtml(error.message)}</p>`;
+    document.querySelector("#modalFooter").innerHTML = '<button type="button" data-action="closeAreaPlans">Close</button>';
+    toast(`Package plans could not be loaded: ${error.message}`, "error");
   }
 }
 

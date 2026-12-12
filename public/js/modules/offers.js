@@ -96,7 +96,7 @@ function renderOfferList() {
   }
   container.innerHTML = `
     <table>
-      <thead><tr><th>Offer</th><th>Price</th><th>Discount</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Offer / Discount</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${currentLocationOffers.map((offer, index) => `
         <tr>
           <td><strong>${escapeHtml(offer.offer_name)}</strong>${offer.description ? `<div class="result-text">${escapeHtml(offer.description)}</div>` : ""}</td>
@@ -123,18 +123,24 @@ function renderCatalogTable(containerSelector, rows, type) {
   if (type === "package") {
     container.innerHTML = `
       <table>
-        <thead><tr><th>Package</th><th>Code</th><th>Price</th><th>Discounts</th><th>Locations</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Select</th><th>Package</th><th>Code</th><th>Price</th><th>Location categories</th><th>Company</th><th>Internet type</th><th>Buildings</th><th>Discounts</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${rows.map(row => `
           <tr>
-            <td><strong>${escapeHtml(row.package_name)}</strong>${row.description ? `<div class="result-text">${escapeHtml(row.description)}</div>` : ""}</td>
+            <td><input type="checkbox" class="package-row-select" data-package-select="${escapeHtml(row.id)}" aria-label="Select ${escapeHtml(row.package_name)}" ${selectedPackageCatalogIds.has(String(row.id)) ? "checked" : ""}></td>
+            <td><strong>${escapeHtml(row.package_name)}</strong>${row.description ? `<div class="result-text">${escapeHtml(String(row.description).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())}</div>` : ""}</td>
             <td>${escapeHtml(row.package_code || "—")}</td>
             <td>${row.price === null ? "—" : escapeHtml(row.price)}</td>
+            <td>${escapeHtml((row.zone_categories || []).join(", ") || "—")}</td>
+            <td>${escapeHtml((row.company_names || []).join(", ") || "—")}</td>
+            <td>${escapeHtml(row.internet_type || "—")}</td>
+            <td>${escapeHtml(row.assigned_building_count ?? row.location_count ?? 0)}<div class="result-text">${row.building_mode === "all" ? "All in selected zones" : "Selected buildings"}</div></td>
             <td>${escapeHtml(row.discount_count)}</td>
-            <td>${escapeHtml(row.location_count)}</td>
             <td>${row.active ? "Active" : "Draft"}</td>
-            <td><button type="button" data-edit-package="${escapeHtml(row.id)}">Edit</button>
-              <button type="button" data-toggle-package="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
-              <button type="button" data-delete-package="${escapeHtml(row.id)}">Delete</button></td>
+            <td class="package-actions">
+              <button type="button" class="secondary location-icon-button" data-edit-package="${escapeHtml(row.id)}" aria-label="Edit package" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
+              <button type="button" class="secondary location-icon-button" data-toggle-package="${escapeHtml(row.id)}" data-active="${row.active}" aria-label="${row.active ? "Move package to draft" : "Publish package"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button>
+              <button type="button" class="secondary location-icon-button danger" data-delete-package="${escapeHtml(row.id)}" aria-label="Delete package" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
+            </td>
           </tr>
         `).join("")}</tbody>
       </table>
@@ -179,16 +185,104 @@ function renderCatalogTable(containerSelector, rows, type) {
   `;
 }
 
+function renderFilteredPackageCatalog() {
+  const packages = catalogRows.packages || [];
+  const search = String(document.querySelector("#packageCatalogSearch")?.value || "").trim().toLowerCase();
+  const category = document.querySelector("#packageCategoryFilter")?.value || "";
+  const status = document.querySelector("#packageStatusFilter")?.value || "";
+  const buildingMode = document.querySelector("#packageBuildingModeFilter")?.value || "";
+  const filtered = packages.filter(row => {
+    const haystack = [row.package_name, row.package_code, row.internet_type,
+      ...(row.zone_categories || []), ...(row.company_names || [])].join(" ").toLowerCase();
+    return (!search || haystack.includes(search))
+      && (!category || (row.zone_categories || []).includes(category))
+      && (!status || (status === "active" ? row.active : !row.active))
+      && (!buildingMode || row.building_mode === buildingMode);
+  });
+  renderCatalogTable("#packageCatalogTable", filtered, "package");
+  const allVisibleSelected = filtered.length > 0 && filtered.every(row => selectedPackageCatalogIds.has(String(row.id)));
+  const selectAll = document.querySelector("#packageSelectAll");
+  if (selectAll) {
+    selectAll.checked = allVisibleSelected;
+    selectAll.indeterminate = !allVisibleSelected && filtered.some(row => selectedPackageCatalogIds.has(String(row.id)));
+  }
+  const count = document.querySelector("#selectedPackageCount");
+  const button = document.querySelector("#bulkDeletePackagesBtn");
+  if (count) count.textContent = String(selectedPackageCatalogIds.size);
+  if (button) button.disabled = selectedPackageCatalogIds.size === 0;
+}
+
+function populatePackageCategoryFilter(packages) {
+  const select = document.querySelector("#packageCategoryFilter");
+  if (!select) return;
+  const current = select.value;
+  const categories = [...new Set(packages.flatMap(row => row.zone_categories || []))].sort((a, b) => a.localeCompare(b));
+  select.innerHTML = '<option value="">All categories</option>' + categories.map(value =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
+  select.value = categories.includes(current) ? current : "";
+}
+
+function renderPromotionCatalog() {
+  const container = document.querySelector("#promotionsCatalogTable");
+  const rows = catalogRows.promotions || [];
+  if (!container) return;
+  if (!rows.length) {
+    container.innerHTML = '<p class="result-text">No offers or discounts have been added yet.</p>';
+    return;
+  }
+  container.innerHTML = `
+    <table><thead><tr><th>Offer name</th><th>Offer description</th><th>Zone type</th><th>Company name</th><th>Package</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${rows.map(row => {
+        const key = `${row.kind}:${row.id}`;
+        return `<tr>
+          <td><strong>${escapeHtml(row.name)}</strong></td>
+          <td>${escapeHtml(row.code || "—")}</td>
+          <td>${escapeHtml(row.details || "—")}</td>
+          <td>${escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to ") || "No date limit")}</td>
+          <td>${escapeHtml(row.usage_count || 0)}</td>
+          <td>${row.active ? "Active" : "Draft"}</td>
+          <td class="package-actions">
+            <button type="button" class="secondary location-icon-button" data-edit-promotion="${escapeHtml(key)}" aria-label="Edit offer or discount" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
+            <button type="button" class="secondary location-icon-button" data-toggle-promotion="${escapeHtml(key)}" aria-label="${row.active ? "Move to draft" : "Publish"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button>
+            <button type="button" class="secondary location-icon-button danger" data-delete-promotion="${escapeHtml(key)}" aria-label="Delete offer or discount" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
+          </td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`;
+}
+
+function renderPromotionCatalog() {
+  const container = document.querySelector("#promotionsCatalogTable");
+  const rows = catalogRows.promotions || [];
+  if (!container) return;
+  if (!rows.length) {
+    container.innerHTML = '<p class="result-text">No offers or discounts have been added yet.</p>';
+    return;
+  }
+  container.innerHTML = `<table><thead><tr><th>Offer name</th><th>Description</th><th>Zone type</th><th>Company name</th><th>Package</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(row => {
+    const key = `${row.kind}:${row.id}`;
+    const description = String(row.details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    return `<tr><td><strong>${escapeHtml(row.name)}</strong></td><td>${escapeHtml(description || "—")}</td><td>${escapeHtml(row.zone_type || "—")}</td><td>${escapeHtml(row.company_name || "—")}</td><td>${escapeHtml(row.package_name || "—")}</td><td>${row.active ? "Active" : "Draft"}</td><td class="package-actions"><button type="button" class="secondary location-icon-button" data-edit-promotion="${escapeHtml(key)}" aria-label="Edit offer or discount" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button type="button" class="secondary location-icon-button" data-toggle-promotion="${escapeHtml(key)}" aria-label="${row.active ? "Move to draft" : "Publish"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button><button type="button" class="secondary location-icon-button danger" data-delete-promotion="${escapeHtml(key)}" aria-label="Delete offer or discount" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button></td></tr>`;
+  }).join("")}</tbody></table>`;
+}
+
 async function loadOfferCatalog() {
-  const statuses = ["#packageCatalogStatus", "#offersCatalogStatus", "#discountCatalogStatus"]
+  const statuses = ["#packageCatalogStatus", "#promotionsCatalogStatus"]
     .map(selector => document.querySelector(selector)).filter(Boolean);
   statuses.forEach(status => status.textContent = "Loading catalog...");
   try {
     const catalog = await API.offers.catalog();
-    renderCatalogTable("#packageCatalogTable", catalog.packages, "package");
-    renderCatalogTable("#discountCatalogTable", catalog.discounts, "discount");
-    renderCatalogTable("#offersCatalogTable", catalog.offers || [], "offer");
-    const counts = `${catalog.packages.length} packages, ${(catalog.offers || []).length} offers, ${catalog.discounts.length} discounts`;
+    catalogRows = {
+      ...catalog,
+      promotions: [
+        ...(catalog.offers || []).map(row => ({ id: row.id, kind: "offer", name: row.offer_name, code: row.offer_code, details: row.description, valid_from: row.valid_from, valid_to: row.valid_to, active: row.active, zone_type: row.zone_type, company_name: row.company_name, package_id: row.package_id, package_name: row.package_name, usage_count: row.feed_count || 0 })),
+        ...(catalog.discounts || []).map(row => ({ id: row.id, kind: "discount", name: row.discount_name, code: row.discount_code, details: row.discount_details, valid_from: row.valid_from, valid_to: row.valid_to, active: row.active, zone_type: row.zone_type, company_name: row.company_name, package_id: row.package_id, package_name: row.package_name, usage_count: row.offer_count || 0 }))
+      ].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
+    };
+    populatePackageCategoryFilter(catalog.packages || []);
+    renderFilteredPackageCatalog();
+    renderPromotionCatalog();
+    const counts = `${catalog.packages.length} packages, ${catalogRows.promotions.length} offers & discounts`;
     statuses.forEach(status => status.textContent = counts);
   } catch (error) {
     statuses.forEach(status => status.textContent = `Could not load catalog: ${error.message}`);
@@ -364,7 +458,7 @@ async function importOffersFiles(files) {
 
 function downloadOffersTemplate(event) {
   event.preventDefault();
-  const header = "building,zone_name,location_category,ga_id,area_type,emirate,zone_id,retail_4_regions,retail_16_areas,latitude,longitude,residential_units,taawun_project_code,taawun_project_name,zone_type,sub_zone,pis_area,offer_name,description,price,discount_details,valid_from,valid_to,active\r\n";
+  const header = "building,zone_name,location_category,ga_id,emirate,zone_id,retail_4_regions,retail_16_areas,latitude,longitude,residential_units,taawun_project_code,taawun_project_name,sub_zone,pis_area,offer_name,description,price,discount_details,valid_from,valid_to,active\r\n";
   const blob = new Blob([header], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -376,7 +470,7 @@ function downloadOffersTemplate(event) {
 
 function downloadLocationTemplate(event) {
   event.preventDefault();
-  const header = "building,zone_name,location_category,ga_id,area_type,emirate,zone_id,retail_4_regions,retail_16_areas,latitude,longitude,residential_units,taawun_project_code,taawun_project_name,zone_type,sub_zone,pis_area\r\n";
+  const header = "building,zone_name,location_category,ga_id,emirate,zone_id,retail_4_regions,retail_16_areas,latitude,longitude,residential_units,taawun_project_code,taawun_project_name,sub_zone,pis_area\r\n";
   const blob = new Blob([header], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -536,19 +630,76 @@ let linkSelectedLocation = null;
 let linkLocationResultsCache = [];
 let linkCatalogPackages = [];
 let linkCatalogOffers = [];
+let linkCatalogDiscounts = [];
 let linkLocationSearchTimer = null;
 let linkLocationSearchSequence = 0;
 let locationManagementRows = [];
 const selectedLocationIds = new Set();
+let locationPage = 1;
+let locationTotalPages = 1;
+let locationSearchTimer = null;
 let catalogRows = { packages: [], discounts: [], offers: [] };
+const selectedPackageCatalogIds = new Set();
 let editingCatalogLocationId = null;
 let editingPackageId = null;
 let editingDiscountId = null;
 let editingCatalogOfferId = null;
-let pkgSelectedLocation = null;
-let pkgLocationResultsCache = [];
-let pkgLocationSearchTimer = null;
-let pkgLocationSearchSequence = 0;
+let editingPromotionKind = null;
+let editingPromotionId = null;
+let editingPromotionRow = null;
+let promotionFormOptions = { zone_types: [], companies: [], packages: [] };
+let packageFormOptions = { categories: [], companies: [], internet_types: [] };
+let selectedPackageCategories = new Set();
+let selectedPackageCompanies = new Set();
+let selectedPackageBuildings = new Map();
+let packageBuildingResultsCache = [];
+let packageBuildingSearchTimer = null;
+let packageBuildingRequestSequence = 0;
+
+function sanitizePackageEditorContent(value) {
+  return String(value || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*\/?>/gi, "")
+    .replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (tag, name) => {
+      const allowed = ["p", "br", "strong", "b", "em", "i", "u", "ul", "ol", "li", "h2", "h3", "blockquote"];
+      if (!allowed.includes(name.toLowerCase())) return "";
+      return /^<\//.test(tag) ? `</${name.toLowerCase()}>` : `<${name.toLowerCase()}>`;
+    });
+}
+
+async function loadPromotionFormOptions() {
+  promotionFormOptions = await API.offers.promotionFormOptions();
+  const zone = document.querySelector("#catalogOfferZoneType");
+  const company = document.querySelector("#catalogOfferCompany");
+  const packageSelect = document.querySelector("#catalogOfferPackage");
+  if (zone) zone.innerHTML = '<option value="">Select a zone type...</option>' + (promotionFormOptions.zone_types || []).map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
+  if (company) company.innerHTML = '<option value="">Select a company...</option>' + (promotionFormOptions.companies || []).map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
+  renderPromotionPackageOptions();
+}
+
+function renderPromotionPackageOptions(selectedId = "") {
+  const packageSelect = document.querySelector("#catalogOfferPackage");
+  if (!packageSelect) return;
+  const company = document.querySelector("#catalogOfferCompany")?.value || "";
+  const rows = (promotionFormOptions.packages || []).filter(row => !company || (row.company_names || []).includes(company));
+  packageSelect.innerHTML = '<option value="">Select a package...</option>' + rows.map(row => `<option value="${escapeHtml(row.id)}">${escapeHtml(row.package_name)}${row.package_code ? ` (${escapeHtml(row.package_code)})` : ""}</option>`).join("");
+  packageSelect.value = rows.some(row => String(row.id) === String(selectedId)) ? selectedId : "";
+}
+
+async function openNewPromotionModal() {
+  editingPromotionKind = null;
+  editingPromotionId = null;
+  editingPromotionRow = null;
+  document.querySelector("#formAddOffer")?.reset();
+  const editor = document.querySelector("#catalogOfferDescriptionEditor");
+  if (editor) editor.innerHTML = "";
+  document.querySelector("#catalogOfferModalTitle").textContent = "Add Offer / Discount";
+  document.querySelector("#catalogOfferSubmitBtn").textContent = "Save";
+  try { await loadPromotionFormOptions(); }
+  catch (error) { toast(error.message, "error"); }
+  openModalById("modalAddOffer");
+}
 
 function openModalById(modalId) {
   const modal = document.querySelector(`#${modalId}`);
@@ -577,7 +728,11 @@ function activateOfferTab(tabId) {
     panel.classList.toggle("active", active);
     panel.hidden = !active;
   });
-  if (tabId === "locations") loadLocationManagement();
+  if (tabId === "locations") {
+    loadLocationManagement();
+    loadLocationFilterOptions();
+    loadLocationsByCategory();
+  }
   if (["packages", "offerCatalog", "discounts"].includes(tabId)) loadOfferCatalog();
 }
 
@@ -609,44 +764,151 @@ function selectLinkLocation(location) {
   if (results) results.style.display = "none";
 }
 
-function clearPkgLocationSelection() {
-  pkgSelectedLocation = null;
-  const hidden = document.querySelector("#pkgLocationId");
-  if (hidden) hidden.value = "";
-  const label = document.querySelector("#pkgSelectedLocation");
-  if (label) label.textContent = "No location selected — package sirf catalog mein save hoga.";
+function renderPackageCategoryPicker(filter = "") {
+  const wrap = document.querySelector("#pkgCategoryOptions");
+  const toggle = document.querySelector("#pkgCategoryToggle");
+  const chips = document.querySelector("#pkgCategoryChips");
+  if (!wrap || !toggle || !chips) return;
+  const term = filter.trim().toLowerCase();
+  const categories = packageFormOptions.categories.filter(value => value.toLowerCase().includes(term));
+  wrap.innerHTML = categories.length ? categories.map(value => `
+    <label class="package-picker-option"><input type="checkbox" value="${escapeHtml(value)}" data-package-category ${selectedPackageCategories.has(value) ? "checked" : ""}><span>${escapeHtml(value)}</span></label>
+  `).join("") : '<span class="result-text">No matching saved location categories.</span>';
+  toggle.textContent = selectedPackageCategories.size
+    ? `${selectedPackageCategories.size} category(ies) selected`
+    : "Select location categories";
+  chips.innerHTML = [...selectedPackageCategories].map(value => `
+    <span class="package-chip">${escapeHtml(value)}<button type="button" data-remove-package-category="${escapeHtml(value)}" aria-label="Remove ${escapeHtml(value)}">×</button></span>
+  `).join("");
 }
 
-function selectPkgLocation(location) {
-  if (!location) return;
-  pkgSelectedLocation = location;
-  const hidden = document.querySelector("#pkgLocationId");
-  if (hidden) hidden.value = location.id || "";
-  const label = document.querySelector("#pkgSelectedLocation");
-  if (label) label.textContent = `Selected: ${offerAreaLabel(location)}`;
-  const search = document.querySelector("#pkgLocationSearch");
-  if (search) search.value = location.building || "";
-  const results = document.querySelector("#pkgLocationResults");
-  if (results) results.style.display = "none";
+function renderPackageCompanyChips() {
+  const chips = document.querySelector("#pkgCompanyChips");
+  if (!chips) return;
+  chips.innerHTML = [...selectedPackageCompanies].map(value => `
+    <span class="package-chip">${escapeHtml(value)}<button type="button" data-remove-package-company="${escapeHtml(value)}" aria-label="Remove ${escapeHtml(value)}">×</button></span>
+  `).join("");
 }
 
-function renderPkgLocationResults(locations) {
-  const results = document.querySelector("#pkgLocationResults");
+function renderPackageBuildingChips() {
+  const chips = document.querySelector("#pkgBuildingChips");
+  if (!chips) return;
+  chips.innerHTML = [...selectedPackageBuildings.entries()].map(([id, location]) => `
+    <span class="package-chip">${escapeHtml(location.building)}${location.zone_name ? ` · ${escapeHtml(location.zone_name)}` : ""}<button type="button" data-remove-package-building="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(location.building)}">×</button></span>
+  `).join("");
+}
+
+function renderPackageBuildingResults(rows) {
+  const results = document.querySelector("#pkgBuildingResults");
   if (!results) return;
-  pkgLocationResultsCache = locations;
-  if (!locations.length) {
-    results.innerHTML = '<div class="search-result-item">No matching saved locations. Pehle "Add Location" se ye location add karein.</div>';
-    results.style.display = "block";
+  packageBuildingResultsCache = rows;
+  if (!rows.length) {
+    results.innerHTML = '<div class="search-result-item">No buildings match the selected zones and search.</div>';
+  } else {
+    results.innerHTML = rows.map((location, index) => `
+      <button type="button" class="search-result-item" data-package-building-index="${index}">
+        <strong>${escapeHtml(location.building)}</strong>
+        <span>${escapeHtml([location.zone_name, location.location_category].filter(Boolean).join(" · "))}</span>
+      </button>
+    `).join("");
+  }
+  results.style.display = "block";
+}
+
+async function refreshPackageBuildingOptions() {
+  const requestSequence = ++packageBuildingRequestSequence;
+  const summary = document.querySelector("#pkgAllBuildingsSummary");
+  const panel = document.querySelector("#pkgSelectedBuildingsPanel");
+  const mode = document.querySelector('input[name="pkgBuildingMode"]:checked')?.value || "all";
+  if (panel) panel.hidden = mode !== "selected";
+  if (!selectedPackageCategories.size) {
+    if (summary) summary.textContent = "Choose one or more location categories first.";
     return;
   }
-  results.innerHTML = locations.map((area, index) => `
-    <button type="button" class="search-result-item" data-pkg-location-index="${index}">
-      <strong>${escapeHtml(area.building || "Unnamed building")}</strong>
-      <span>${escapeHtml([area.zone_name, area.emirate, area.zone_id ? `Zone ID: ${area.zone_id}` : ""].filter(Boolean).join(" — "))}</span>
-      <span>${escapeHtml([area.location_category || "No category", area.area_type].filter(Boolean).join(" · "))}</span>
-    </button>
-  `).join("");
-  results.style.display = "block";
+  try {
+    const search = mode === "selected" ? (document.querySelector("#pkgBuildingSearch")?.value.trim() || "") : "";
+    const result = await API.offers.packageLocations([...selectedPackageCategories], search);
+    if (requestSequence !== packageBuildingRequestSequence) return;
+    if (summary) summary.textContent = mode === "all"
+      ? `All ${result.total.toLocaleString()} active building(s) in the selected zones will be included.`
+      : `${result.total.toLocaleString()} active building(s) available. Search and select one or more.`;
+    if (mode === "selected") renderPackageBuildingResults(result.rows || []);
+  } catch (error) {
+    if (requestSequence !== packageBuildingRequestSequence) return;
+    if (summary) summary.textContent = error.message;
+  }
+}
+
+async function loadPackageFormOptions() {
+  packageFormOptions = await API.offers.packageFormOptions();
+  const companyList = document.querySelector("#pkgCompanyOptions");
+  const internetList = document.querySelector("#pkgInternetOptions");
+  if (companyList) companyList.innerHTML = (packageFormOptions.companies || []).map(value => `<option value="${escapeHtml(value)}"></option>`).join("");
+  if (internetList) internetList.innerHTML = (packageFormOptions.internet_types || []).map(value => `<option value="${escapeHtml(value)}"></option>`).join("");
+  renderPackageCategoryPicker(document.querySelector("#pkgCategorySearch")?.value || "");
+}
+
+function resetPackageFormState() {
+  selectedPackageCategories = new Set();
+  selectedPackageCompanies = new Set();
+  selectedPackageBuildings = new Map();
+  const editor = document.querySelector("#pkgDescriptionEditor");
+  if (editor) editor.innerHTML = "";
+  const search = document.querySelector("#pkgCategorySearch");
+  if (search) search.value = "";
+  const buildingSearch = document.querySelector("#pkgBuildingSearch");
+  if (buildingSearch) buildingSearch.value = "";
+  const results = document.querySelector("#pkgBuildingResults");
+  if (results) results.style.display = "none";
+  const categoryPanel = document.querySelector("#pkgCategoryPanel");
+  if (categoryPanel) categoryPanel.hidden = true;
+  document.querySelector("#pkgCategoryToggle")?.setAttribute("aria-expanded", "false");
+  renderPackageCategoryPicker();
+  renderPackageCompanyChips();
+  renderPackageBuildingChips();
+  refreshPackageBuildingOptions();
+}
+
+async function openNewPackageModal() {
+  editingPackageId = null;
+  document.querySelector("#formAddPackage")?.reset();
+  resetPackageFormState();
+  document.querySelector("#pkgModalTitle").textContent = "Add New Catalog Package";
+  document.querySelector("#pkgSubmitBtn").textContent = "Save Package";
+  try { await loadPackageFormOptions(); }
+  catch (error) { toast(error.message, "error"); }
+  openModalById("modalAddPackage");
+}
+
+async function populatePackageForm(row) {
+  editingPackageId = row.id;
+  try { await loadPackageFormOptions(); }
+  catch (error) { toast(error.message, "error"); return; }
+  document.querySelector("#pkgName").value = row.package_name || "";
+  document.querySelector("#pkgCode").value = row.package_code || "";
+  document.querySelector("#pkgPrice").value = row.price ?? "";
+  const safeDescription = sanitizePackageEditorContent(row.description || "");
+  document.querySelector("#pkgDescriptionEditor").innerHTML = safeDescription;
+  document.querySelector("#pkgDescription").value = safeDescription;
+  document.querySelector("#pkgActive").value = row.active ? "true" : "false";
+  document.querySelector("#pkgInternetType").value = row.internet_type || "";
+  document.querySelector("#pkgCategorySearch").value = "";
+  document.querySelector("#pkgCompanyInput").value = "";
+  document.querySelector("#pkgCategoryPanel").hidden = true;
+  document.querySelector("#pkgCategoryToggle").setAttribute("aria-expanded", "false");
+  selectedPackageCategories = new Set(row.zone_categories || []);
+  selectedPackageCompanies = new Set(row.company_names || []);
+  selectedPackageBuildings = new Map((row.locations || []).map(location => [String(location.id), location]));
+  const buildingSearch = document.querySelector("#pkgBuildingSearch");
+  if (buildingSearch) buildingSearch.value = "";
+  document.querySelector(`#pkgBuildingMode${row.building_mode === "selected" ? "Selected" : "All"}`).checked = true;
+  renderPackageCategoryPicker();
+  renderPackageCompanyChips();
+  renderPackageBuildingChips();
+  document.querySelector("#pkgModalTitle").textContent = "Edit Package";
+  document.querySelector("#pkgSubmitBtn").textContent = "Update Package";
+  await refreshPackageBuildingOptions();
+  openModalById("modalAddPackage");
 }
 
 function renderLinkLocationResults(locations) {
@@ -678,7 +940,6 @@ async function populateLinkOfferDropdowns() {
   const offerSelect = document.querySelector("#linkCatalogOfferId");
   const discSelect = document.querySelector("#linkDiscountId");
   const catalog = await API.offers.catalog();
-    catalogRows = catalog;
   linkCatalogPackages = (catalog.packages || []).filter(pkg => pkg.active !== false);
   if (pkgSelect) {
     pkgSelect.innerHTML = linkCatalogPackages.length
@@ -687,22 +948,29 @@ async function populateLinkOfferDropdowns() {
       : '<option value="">No packages yet — pehle Add Package karein</option>';
   }
   linkCatalogOffers = (catalog.offers || []).filter(offer => offer.active !== false);
-  if (offerSelect) offerSelect.innerHTML = '<option value="">Select an offer...</option>' + linkCatalogOffers.map(offer =>
-    `<option value="${escapeHtml(offer.id)}">${escapeHtml(offer.offer_name)}${offer.offer_code ? ` (${escapeHtml(offer.offer_code)})` : ""}</option>`).join("");
+  linkCatalogDiscounts = (catalog.discounts || []).filter(disc => disc.active !== false);
+  if (offerSelect) offerSelect.innerHTML = '<option value="">Select an offer or discount...</option>' + [
+    ...linkCatalogOffers.map(offer => `<option value="offer:${escapeHtml(offer.id)}">${escapeHtml(offer.offer_name)}${offer.offer_code ? ` (${escapeHtml(offer.offer_code)})` : ""}</option>`),
+    ...(catalog.discounts || []).filter(disc => disc.active !== false).map(disc => `<option value="discount:${escapeHtml(disc.id)}">${escapeHtml(disc.discount_name)}${disc.discount_code ? ` (${escapeHtml(disc.discount_code)})` : ""}</option>`)
+  ].join("");
   const discounts = (catalog.discounts || []).filter(disc => disc.active !== false);
   if (discSelect) {
     discSelect.innerHTML = '<option value="">No Discount</option>' + discounts.map(disc =>
       `<option value="${escapeHtml(disc.id)}">${escapeHtml(disc.discount_name)}${disc.discount_details ? ` — ${escapeHtml(disc.discount_details)}` : ""}</option>`).join("");
   }
+  document.querySelector("#linkDiscountId")?.closest("label")?.setAttribute("hidden", "hidden");
+  document.querySelector("#linkDiscountDetails")?.closest("label")?.setAttribute("hidden", "hidden");
 }
 
 let catalogImportEntity = "location";
+let catalogImportLabel = "location";
 function openCatalogImportModal(entity) {
-  catalogImportEntity = entity;
+  catalogImportLabel = entity === "promotion" ? "offers & discounts" : entity;
+  catalogImportEntity = entity === "promotion" ? "offer" : entity;
   const title = document.querySelector("#importEntityTitle");
-  if (title) title.textContent = `Import ${entity} from Excel / CSV`;
+  if (title) title.textContent = `Import ${catalogImportLabel} from Excel / CSV`;
   const hint = document.querySelector("#importEntityHint");
-  if (hint) hint.textContent = `Choose a ${entity} spreadsheet. Each row will be saved as a ${entity} catalog record.`;
+  if (hint) hint.textContent = "Choose an offers / discounts spreadsheet. Each row will be saved to the shared promotion catalog.";
   const file = document.querySelector("#catalogImportFile");
   if (file) file.value = "";
   const status = document.querySelector("#catalogImportStatus");
@@ -723,6 +991,7 @@ async function loadAllFeeds(page = feedsPage) {
   const queryText = document.querySelector("#feedsSearch")?.value.trim() || "";
   const pageSize = Number(document.querySelector("#feedsPageSize")?.value || 20);
   feedsPage = Math.max(1, page);
+  if (status) status.textContent = "Loading pricing plans...";
   try {
     const data = await API.offers.feeds(queryText, feedsPage, pageSize);
     feedsRows = data.rows || [];
@@ -733,6 +1002,7 @@ async function loadAllFeeds(page = feedsPage) {
         ? `${data.feeds_count} feed(s) · ${data.total - data.feeds_count} location(s) without feed${queryText ? ` for "${queryText}"` : ""}`
         : `${data.total} row(s)${queryText ? ` for "${queryText}"` : ""}`;
     }
+    if (status) status.textContent = `${data.total} pricing plan(s)${data.with_promotions !== undefined ? ` - ${data.with_promotions} with matching offers / discounts` : ""}${queryText ? ` for "${queryText}"` : ""}`;
     renderAllFeeds(feedsRows, pageSize);
     const pageInfo = document.querySelector("#feedsPageInfo");
     if (pageInfo) pageInfo.textContent = `Page ${feedsPage} of ${feedsTotalPages}`;
@@ -741,12 +1011,13 @@ async function loadAllFeeds(page = feedsPage) {
     const nextBtn = document.querySelector("#feedsNextBtn");
     if (nextBtn) nextBtn.disabled = feedsPage >= feedsTotalPages;
   } catch (error) {
+    if (status) status.textContent = `Could not load pricing plans: ${error.message}`;
     wrap.innerHTML = `<p class="result-text">${escapeHtml(error.message)}</p>`;
     toast(error.message, "error");
   }
 }
 
-function renderAllFeeds(rows, pageSize = 20) {
+function renderLegacyFeeds(rows, pageSize = 20) {
   const wrap = document.querySelector("#allFeedsTable");
   if (!wrap) return;
   if (!rows.length) {
@@ -755,7 +1026,7 @@ function renderAllFeeds(rows, pageSize = 20) {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>#</th><th>Location</th><th>Offer</th><th>Package</th><th>Price</th><th>Discount</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>#</th><th>Location</th><th>Offer / Discount</th><th>Package</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${rows.map((row, index) => `
         <tr>
           <td>${escapeHtml((feedsPage - 1) * pageSize + index + 1)}</td>
@@ -778,6 +1049,50 @@ function renderAllFeeds(rows, pageSize = 20) {
   `;
 }
 
+function renderAllFeeds(rows, pageSize = 20) {
+  const wrap = document.querySelector("#allFeedsTable");
+  if (!wrap) return;
+  if (!rows.length) {
+    wrap.innerHTML = '<p class="result-text">No automatic package feeds match these saved locations and selections.</p>';
+    return;
+  }
+  wrap.innerHTML = `<table><thead><tr><th>#</th><th>Location</th><th>Zone type</th><th>Package</th><th>Companies</th><th>Offer / Discount</th><th>Description / Terms</th><th>Price</th></tr></thead><tbody>${rows.map((row, index) => `
+    <tr>
+      <td>${escapeHtml((feedsPage - 1) * pageSize + index + 1)}</td>
+      <td><strong>${escapeHtml(row.building || "Unnamed location")}</strong><div class="result-text">${escapeHtml([row.zone_name, row.emirate, row.zone_id ? `Zone ID: ${row.zone_id}` : ""].filter(Boolean).join(" | ") || "—")}</div></td>
+      <td>${escapeHtml(row.zone_type || "—")}</td>
+      <td><strong>${escapeHtml(row.package_name)}</strong>${row.package_code ? `<div class="result-text">${escapeHtml(row.package_code)}</div>` : ""}</td>
+      <td>${escapeHtml(row.company_names || "—")}</td>
+      <td>${escapeHtml(row.promotion_names || "No matching offer / discount")}</td>
+      <td>${escapeHtml(String(row.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() || "—")}</td>
+      <td>${row.price === null || row.price === "" ? "—" : escapeHtml(row.price)}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function renderAllFeeds(rows) {
+  const wrap = document.querySelector("#allFeedsTable");
+  if (!wrap) return;
+  if (!rows.length) {
+    wrap.innerHTML = '<p class="result-text">No saved active packages found. Add a package to show it here as a pricing plan.</p>';
+    return;
+  }
+  wrap.innerHTML = `<div class="auto-pricing-grid">${rows.map(row => {
+    const description = String(row.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const promoDetails = String(row.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const zones = String(row.zone_names || "").split(", ").filter(Boolean);
+    return `<article class="auto-pricing-card">
+      <div class="auto-pricing-promo">${escapeHtml(row.promotion_names || "No offer or discount")}</div>
+      <div class="auto-pricing-main"><div><span class="auto-pricing-label">Pricing plan</span><h3>${escapeHtml(row.package_name || "Unnamed package")}</h3>${row.package_code ? `<span class="result-text">${escapeHtml(row.package_code)}</span>` : ""}</div>
+        <div class="auto-pricing-price">${row.price === null || row.price === "" ? "Price not set" : escapeHtml(row.price)}</div></div>
+      ${description ? `<p class="auto-pricing-description">${escapeHtml(description)}</p>` : ""}
+      ${promoDetails ? `<p class="auto-pricing-discount">${escapeHtml(promoDetails)}</p>` : ""}
+      <div class="auto-pricing-zones"><strong>Zone Type / Area Type / Category</strong>${zones.length
+        ? `<div class="auto-pricing-chips">${zones.map(zone => `<span>${escapeHtml(zone)}</span>`).join("")}</div>`
+        : '<span class="result-text">No matching saved location zones</span>'}</div>
+    </article>`;
+  }).join("")}</div>`;
+}
+
 async function openLinkModal(preselectLocation = null, mode = "link") {
   linkModalMode = mode === "feed" ? "feed" : "link";
   const isFeed = linkModalMode === "feed";
@@ -786,7 +1101,7 @@ async function openLinkModal(preselectLocation = null, mode = "link") {
   const hint = document.querySelector("#linkModalHint");
   if (hint) hint.textContent = isFeed
     ? "Location select karein aur Offer Name likhein. Package aur Discount lazmi nahi hain — agar na dein to bhi feed add ho jayegi."
-    : "Select an existing location, package, and discount to combine them into an active Location Offer.";
+    : "Select a location, package and one offer / discount promotion to create a Location Offer.";
   const pkgLabel = document.querySelector("#linkPackageLabel");
   if (pkgLabel) pkgLabel.textContent = isFeed ? "2. Select Package (Optional)" : "2. Select Package *";
   const pkgSelect = document.querySelector("#linkPackageId");
@@ -822,17 +1137,29 @@ async function openLinkModal(preselectLocation = null, mode = "link") {
   openModalById("modalLinkOffer");
 }
 
-async function loadLocationManagement() {
+async function loadLocationManagement(page = locationPage) {
   const status = document.querySelector("#locationManagementStatus");
   const wrap = document.querySelector("#locationManagementTable");
   if (!wrap) return;
   if (status) status.textContent = "Loading locations...";
   try {
-    const data = await API.offers.allLocations("", 1);
+    locationPage = Math.max(1, page);
+    const pageSize = Number(document.querySelector("#locationsPageSize")?.value || 50);
+    const filters = {
+      zone_name: document.querySelector("#locationZoneFilter")?.value.trim() || "",
+      location_category: document.querySelector("#locationZoneTypeFilter")?.value.trim() || "",
+      status: document.querySelector("#locationStatusFilter")?.value || ""
+    };
+    const data = await API.offers.allLocations(document.querySelector("#locationSearchInput")?.value.trim() || "", locationPage, pageSize, filters);
     locationManagementRows = data.rows || [];
-    if (status) {
-      status.textContent = `${data.total ?? locationManagementRows.length} location(s) saved — showing first ${locationManagementRows.length}. Har location ke samne "Link" dabayein to usi location ke sath Location Offer banayein. Koi bhi location khojne ke liye Offers tab mein search karein.`;
-    }
+    locationTotalPages = data.totalPages || 1;
+    const pageInfo = document.querySelector("#locationsPageInfo");
+    if (pageInfo) pageInfo.textContent = `Page ${locationPage} of ${locationTotalPages}`;
+    const prev = document.querySelector("#locationsPrevBtn");
+    const next = document.querySelector("#locationsNextBtn");
+    if (prev) prev.disabled = locationPage <= 1;
+    if (next) next.disabled = locationPage >= locationTotalPages;
+    if (status) status.textContent = `${data.total ?? locationManagementRows.length} locations • page ${locationPage} of ${locationTotalPages}`;
     if (!locationManagementRows.length) {
       wrap.innerHTML = '<p class="result-text">No locations yet — "Add Location" se pehli location add karein.</p>';
       syncLocationBulkControls();
@@ -840,22 +1167,30 @@ async function loadLocationManagement() {
     }
     wrap.innerHTML = `
       <table>
-        <thead><tr><th><input type="checkbox" id="locationSelectAllTable" aria-label="Select all locations" style="width:auto;"></th><th>Building</th><th>Zone</th><th>Category</th><th>Emirate</th><th>GA ID</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="locationSelectAllTable" aria-label="Select all locations on this page" style="width:auto;"></th><th>Actions</th><th>Building</th><th>Zone</th><th>Location category / Zone type / Area type</th><th>Emirate</th><th>GID</th><th>Address</th><th>Zone subname</th><th>Area name</th><th>Zone ID</th><th>CID</th><th>Retail region</th><th>Retail areas</th><th>Coordinates</th><th>Status</th></tr></thead>
         <tbody>${locationManagementRows.map((loc, index) => `
           <tr>
             <td><input type="checkbox" class="location-row-select" data-location-id="${escapeHtml(loc.id)}" aria-label="Select location" style="width:auto;" ${selectedLocationIds.has(loc.id) ? "checked" : ""}></td>
+            <td class="location-row-actions"><div class="location-icon-group">
+              <button type="button" class="secondary location-icon-button" data-edit-location="${index}" aria-label="Edit location" title="Edit / Update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
+              <button type="button" class="secondary location-icon-button" data-toggle-location="${index}" data-active="${loc.active}" aria-label="${loc.active ? "Move location to draft" : "Publish location"}" title="${loc.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${loc.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button>
+              <button type="button" class="secondary location-icon-button" data-management-link-index="${index}" aria-label="Link location" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
+              <button type="button" class="secondary location-icon-button danger" data-management-delete-index="${index}" aria-label="Delete location" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
+            </div></td>
             <td><strong>${escapeHtml(loc.building || "—")}</strong></td>
             <td>${escapeHtml(loc.zone_name || "—")}</td>
-            <td>${escapeHtml(loc.location_category || "—")}</td>
+            <td>${escapeHtml(loc.location_category || loc.zone_type || loc.area_type || "—")}</td>
             <td>${escapeHtml(loc.emirate || "—")}</td>
             <td>${escapeHtml(loc.ga_id || "—")}</td>
+            <td>${escapeHtml(loc.full_address || "—")}</td>
+            <td>${escapeHtml(loc.sub_zone || "—")}</td>
+            <td>${escapeHtml(loc.area_name || "—")}</td>
+            <td>${escapeHtml(loc.zone_id || "—")}</td>
+            <td>${escapeHtml(loc.cid || "—")}</td>
+            <td>${escapeHtml(loc.retail_4_regions || "—")}</td>
+            <td>${escapeHtml(loc.retail_16_areas || "—")}</td>
+            <td>${loc.latitude == null || loc.longitude == null ? "—" : `${escapeHtml(loc.latitude)}, ${escapeHtml(loc.longitude)}`}</td>
             <td>${loc.active ? "Active" : "Draft"}</td>
-            <td>
-              <button type="button" data-edit-location="${index}">Edit</button>
-              <button type="button" data-toggle-location="${index}" data-active="${loc.active}">${loc.active ? "Move to Draft" : "Publish"}</button>
-              <button type="button" data-management-link-index="${index}">Link</button>
-              <button type="button" data-management-delete-index="${index}">Delete</button>
-            </td>
           </tr>
         `).join("")}</tbody>
       </table>
@@ -880,11 +1215,56 @@ function syncLocationBulkControls() {
   });
 }
 
+async function loadLocationFilterOptions() {
+  try {
+    const options = await API.offers.locationFilterOptions();
+    const zoneSelect = document.querySelector("#locationZoneFilter");
+    const categorySelect = document.querySelector("#locationZoneTypeFilter");
+    const renderOptions = (select, values, placeholder) => {
+      if (!select) return;
+      const current = select.value;
+      select.innerHTML = `<option value="">${placeholder}</option>${values.map(value =>
+        `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("")}`;
+      if (values.includes(current)) select.value = current;
+    };
+    renderOptions(zoneSelect, options.zones || [], "All zones");
+    renderOptions(categorySelect, options.categories || [], "All categories and types");
+  } catch (error) {
+    toast(`Could not load location filters: ${error.message}`, "error");
+  }
+}
+
 function setLocationSelection(checked) {
   selectedLocationIds.clear();
   if (checked) locationManagementRows.forEach(row => selectedLocationIds.add(row.id));
   document.querySelectorAll(".location-row-select").forEach(checkbox => { checkbox.checked = checked; });
   syncLocationBulkControls();
+}
+
+function rebuildLocationFullAddress() {
+  const fieldIds = ["locBuilding", "locAreaName", "locSubZone", "locZoneName", "locEmirate", "locCountry", "locPostalCode"];
+  const parts = fieldIds.map(id => document.getElementById(id)?.value.trim() || "").filter(Boolean);
+  const uniqueParts = parts.filter((part, index) => parts.findIndex(item => item.toLowerCase() === part.toLowerCase()) === index);
+  const address = document.querySelector("#locFullAddress");
+  if (address) address.value = uniqueParts.join(", ");
+}
+
+function fillLocationFormFromSuggestion(location) {
+  const values = {
+    locBuilding: location.building, locAddressSearch: location.full_address,
+    locFullAddress: location.full_address, locAreaName: location.area_name,
+    locZoneName: location.zone_name, locSubZone: location.sub_zone,
+    locCategory: location.location_category || location.zone_type || location.area_type, locZoneId: location.zone_id,
+    locGaId: location.ga_id, locCid: location.cid, locRetail4: location.retail_4_regions,
+    locRetail16: location.retail_16_areas, locEmirate: location.emirate,
+    locCountry: location.country, locPostalCode: location.postal_code,
+    locLatitude: location.latitude, locLongitude: location.longitude
+  };
+  Object.entries(values).forEach(([id, value]) => {
+    const field = document.getElementById(id);
+    if (field) field.value = value ?? "";
+  });
+  document.querySelector("#locationSuggestionList").style.display = "none";
 }
 
 window.ViewControllers.offersView = {
@@ -898,6 +1278,9 @@ window.ViewControllers.offersView = {
         activateOfferTab("imports");
         window.setTimeout(() => document.querySelector("#offerImportFile")?.click(), 0);
       });
+    });
+    document.querySelectorAll("#offersView .promotionImportShortcut").forEach(button => {
+      button.addEventListener("click", () => openCatalogImportModal("offer"));
     });
 
     const search = document.querySelector("#offerLocationSearch");
@@ -986,39 +1369,137 @@ window.ViewControllers.offersView = {
         openModalById("modalAddLocation");
       }));
     document.querySelectorAll("#btnOpenPackageModal, .btnOpenPackageModal").forEach(btn =>
-      btn.addEventListener("click", () => {
-        clearPkgLocationSelection();
-        const pkgResults = document.querySelector("#pkgLocationResults");
-        if (pkgResults) pkgResults.style.display = "none";
-        const pkgSearch = document.querySelector("#pkgLocationSearch");
-        if (pkgSearch) pkgSearch.value = "";
-        openModalById("modalAddPackage");
-      }));
+      btn.addEventListener("click", openNewPackageModal));
     document.querySelectorAll("#btnOpenDiscountModal, .btnOpenDiscountModal").forEach(btn =>
       btn.addEventListener("click", () => openModalById("modalAddDiscount")));
+    document.querySelectorAll(".btnOpenCatalogOfferModal").forEach(btn => btn.addEventListener("click", openNewPromotionModal));
     document.querySelectorAll("#btnOpenLinkOfferModal, .btnOpenLinkOfferModal").forEach(btn =>
       btn.addEventListener("click", () => openLinkModal(null, btn.dataset.openFeed ? "feed" : "link")));
 
+    document.querySelector("#pkgCategoryToggle")?.addEventListener("click", event => {
+      const panel = document.querySelector("#pkgCategoryPanel");
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      event.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) document.querySelector("#pkgCategorySearch")?.focus();
+    });
+    document.querySelector("#pkgCategorySearch")?.addEventListener("input", event => renderPackageCategoryPicker(event.target.value));
+    document.querySelector("#pkgCategoryOptions")?.addEventListener("change", event => {
+      const checkbox = event.target.closest("[data-package-category]");
+      if (!checkbox) return;
+      if (checkbox.checked) selectedPackageCategories.add(checkbox.value);
+      else selectedPackageCategories.delete(checkbox.value);
+      selectedPackageBuildings.clear();
+      renderPackageCategoryPicker(document.querySelector("#pkgCategorySearch")?.value || "");
+      renderPackageBuildingChips();
+      refreshPackageBuildingOptions();
+    });
+    document.querySelector("#pkgCompanyAdd")?.addEventListener("click", () => {
+      const input = document.querySelector("#pkgCompanyInput");
+      const value = input?.value.trim();
+      if (!value) return;
+      selectedPackageCompanies.add(value);
+      if (input) input.value = "";
+      renderPackageCompanyChips();
+    });
+    document.querySelector("#pkgCompanyInput")?.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      document.querySelector("#pkgCompanyAdd")?.click();
+    });
+    document.querySelectorAll('input[name="pkgBuildingMode"]').forEach(input =>
+      input.addEventListener("change", () => refreshPackageBuildingOptions()));
+    document.querySelector("#pkgBuildingSearch")?.addEventListener("input", () => {
+      clearTimeout(packageBuildingSearchTimer);
+      packageBuildingSearchTimer = setTimeout(() => refreshPackageBuildingOptions(), 250);
+    });
+    document.querySelector("#pkgBuildingResults")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-package-building-index]");
+      if (!button) return;
+      const location = packageBuildingResultsCache[Number(button.dataset.packageBuildingIndex)];
+      if (!location) return;
+      selectedPackageBuildings.set(String(location.id), location);
+      renderPackageBuildingChips();
+      const search = document.querySelector("#pkgBuildingSearch");
+      if (search) search.value = "";
+      refreshPackageBuildingOptions();
+    });
+    document.querySelector("#modalAddPackage")?.addEventListener("click", event => {
+      const removeCategory = event.target.closest("[data-remove-package-category]");
+      if (removeCategory) {
+        selectedPackageCategories.delete(removeCategory.dataset.removePackageCategory);
+        selectedPackageBuildings.clear();
+        renderPackageCategoryPicker(document.querySelector("#pkgCategorySearch")?.value || "");
+        renderPackageBuildingChips();
+        refreshPackageBuildingOptions();
+        return;
+      }
+      const removeCompany = event.target.closest("[data-remove-package-company]");
+      if (removeCompany) {
+        selectedPackageCompanies.delete(removeCompany.dataset.removePackageCompany);
+        renderPackageCompanyChips();
+        return;
+      }
+      const removeBuilding = event.target.closest("[data-remove-package-building]");
+      if (removeBuilding) {
+        selectedPackageBuildings.delete(removeBuilding.dataset.removePackageBuilding);
+        renderPackageBuildingChips();
+        return;
+      }
+      const commandButton = event.target.closest("[data-pkg-editor-command]");
+      if (commandButton) {
+        document.execCommand(commandButton.dataset.pkgEditorCommand, false);
+        document.querySelector("#pkgDescriptionEditor")?.focus();
+      }
+    });
+    document.querySelector("#pkgDescriptionEditor")?.addEventListener("input", event => {
+      document.querySelector("#pkgDescription").value = event.currentTarget.innerHTML;
+    });
+    document.querySelector("#modalAddOffer")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-offer-editor-command]");
+      if (!button) return;
+      document.execCommand(button.dataset.offerEditorCommand, false);
+      document.querySelector("#catalogOfferDescriptionEditor")?.focus();
+    });
+    document.querySelector("#catalogOfferDescriptionEditor")?.addEventListener("input", event => {
+      document.querySelector("#catalogOfferDescription").value = sanitizePackageEditorContent(event.currentTarget.innerHTML);
+    });
+    document.querySelector("#catalogOfferCompany")?.addEventListener("change", () => renderPromotionPackageOptions());
+
     document.querySelector("#formAddOffer")?.addEventListener("submit", async event => {
       event.preventDefault();
-      const data = {
-        offer_name: document.querySelector("#catalogOfferName").value.trim(),
-        offer_code: document.querySelector("#catalogOfferCode").value.trim() || null,
-        valid_from: document.querySelector("#catalogOfferFrom").value || null,
-        valid_to: document.querySelector("#catalogOfferTo").value || null,
-        description: document.querySelector("#catalogOfferDescription").value.trim() || null,
-        active: document.querySelector("#catalogOfferActive")?.value !== "false"
-      };
+      const name = document.querySelector("#catalogOfferName").value.trim();
+      const code = document.querySelector("#catalogOfferCode").value.trim() || null;
+      const editor = document.querySelector("#catalogOfferDescriptionEditor");
+      const details = sanitizePackageEditorContent(editor?.innerHTML || "");
+      document.querySelector("#catalogOfferDescription").value = details;
+      const zoneType = document.querySelector("#catalogOfferZoneType").value;
+      const companyName = document.querySelector("#catalogOfferCompany").value;
+      const packageId = document.querySelector("#catalogOfferPackage").value;
+      const validFrom = document.querySelector("#catalogOfferFrom").value || null;
+      const validTo = document.querySelector("#catalogOfferTo").value || null;
+      const active = editingPromotionRow ? editingPromotionRow.active : true;
+      const commonFields = { zone_type: zoneType, company_name: companyName, package_id: packageId || null };
       try {
-        if (editingCatalogOfferId) await API.offers.updateCatalogOffer(editingCatalogOfferId, data);
-        else await API.offers.createCatalogOffer(data);
-        const wasEditing = !!editingCatalogOfferId;
+        if (editingPromotionKind === "discount") {
+          await API.offers.updateDiscount(editingPromotionId, { ...commonFields, discount_name: name, discount_code: code, discount_details: details, valid_from: validFrom, valid_to: validTo, active });
+        } else if (editingPromotionKind === "offer") {
+          await API.offers.updateCatalogOffer(editingPromotionId, { ...commonFields, offer_name: name, offer_code: code, description: details, valid_from: validFrom, valid_to: validTo, active });
+        } else {
+          await API.offers.createCatalogOffer({ ...commonFields, offer_name: name, offer_code: code, description: details, valid_from: validFrom, valid_to: validTo, active });
+        }
+        const wasEditing = Boolean(editingPromotionKind);
+        editingPromotionKind = null;
+        editingPromotionId = null;
+        editingPromotionRow = null;
         editingCatalogOfferId = null;
-        document.querySelector("#catalogOfferModalTitle").textContent = "Add Offer";
-        document.querySelector("#catalogOfferSubmitBtn").textContent = "Save Offer";
+        editingDiscountId = null;
+        document.querySelector("#catalogOfferModalTitle").textContent = "Add Offer / Discount";
+        document.querySelector("#catalogOfferSubmitBtn").textContent = "Save";
         closeModalById("modalAddOffer");
         event.target.reset();
-        toast(wasEditing ? "Offer updated" : "Offer saved", "success");
+        if (editor) editor.innerHTML = "";
+        toast(wasEditing ? "Offer / discount updated" : "Offer / discount saved", "success");
         await loadOfferCatalog();
       } catch (error) { toast(error.message, "error"); }
     });
@@ -1032,7 +1513,7 @@ window.ViewControllers.offersView = {
       if (status) status.textContent = "Uploading and saving rows...";
       try {
         const result = await API.offers.importCatalogFile(catalogImportEntity, file);
-        if (status) status.textContent = `Saved ${result.created || 0} new and updated ${result.updated || 0} existing ${catalogImportEntity} records.`;
+        if (status) status.textContent = `Saved ${result.created || 0} new and updated ${result.updated || 0} existing ${catalogImportLabel} records.`;
         await loadOfferCatalog();
         await loadLocationManagement();
         await loadAllFeeds(1);
@@ -1064,11 +1545,57 @@ window.ViewControllers.offersView = {
         if (!button) return;
         const row = locationSuggestions._rows?.[Number(button.dataset.locationSuggestion)];
         if (!row) return;
-        const values = { locBuilding: row.building, locZoneName: row.zone_name, locZoneId: row.zone_id, locFullAddress: row.full_address, locCountry: row.country, locPostalCode: row.postal_code, locCategory: row.location_category, locEmirate: row.emirate };
+        const values = { locBuilding: row.building, locZoneName: row.zone_name, locZoneId: row.zone_id, locFullAddress: row.full_address, locCountry: row.country, locPostalCode: row.postal_code, locCategory: row.location_category || row.zone_type || row.area_type, locEmirate: row.emirate };
         Object.entries(values).forEach(([id, value]) => { const field = document.getElementById(id); if (field && value != null) field.value = value; });
         locationSuggestions.style.display = "none";
       });
     }
+
+    const addressSearchInput = document.querySelector("#locAddressSearch");
+    let addressLookupTimer = null;
+    let addressLookupSequence = 0;
+    if (addressSearchInput && locationSuggestions) {
+      addressSearchInput.addEventListener("input", () => {
+        clearTimeout(addressLookupTimer);
+        const term = addressSearchInput.value.trim();
+        const sequence = ++addressLookupSequence;
+        if (term.length < 3) { locationSuggestions.style.display = "none"; return; }
+        addressLookupTimer = setTimeout(async () => {
+          const [savedResult, geocodeResult] = await Promise.allSettled([
+            API.offers.locations(term), API.offers.geocodeAddress(term)
+          ]);
+          if (sequence !== addressLookupSequence) return;
+          const saved = savedResult.status === "fulfilled" ? savedResult.value : [];
+          const mapped = geocodeResult.status === "fulfilled" ? geocodeResult.value.suggestions || [] : [];
+          locationSuggestions._addressSavedRows = saved;
+          locationSuggestions._addressGeocodeRows = mapped;
+          const savedMarkup = saved.map((row, index) =>
+            `<button type="button" class="search-result-item" data-address-saved-index="${index}"><strong>Saved: ${escapeHtml(row.building)}</strong><span>${escapeHtml([row.area_name, row.zone_name, row.emirate, row.full_address].filter(Boolean).join(", "))}</span></button>`).join("");
+          const mapMarkup = mapped.map((row, index) =>
+            `<button type="button" class="search-result-item" data-address-map-index="${index}"><strong>${escapeHtml(row.full_address)}</strong><span>${escapeHtml([row.area_name, row.zone_name, row.sub_zone, row.emirate, row.country].filter(Boolean).join(", "))}</span></button>`).join("");
+          const lookupNote = geocodeResult.status === "rejected"
+            ? '<div class="search-result-item">Address lookup unavailable. You can still fill the fields manually.</div>' : "";
+          locationSuggestions.innerHTML = savedMarkup + mapMarkup + lookupNote || '<div class="search-result-item">No address suggestions. Continue with manual entry.</div>';
+          locationSuggestions.style.display = "block";
+        }, 300);
+      });
+      locationSuggestions.addEventListener("click", event => {
+        const savedButton = event.target.closest("[data-address-saved-index]");
+        if (savedButton) {
+          const saved = locationSuggestions._addressSavedRows?.[Number(savedButton.dataset.addressSavedIndex)];
+          if (saved) fillLocationFormFromSuggestion(saved);
+          return;
+        }
+        const mapButton = event.target.closest("[data-address-map-index]");
+        if (mapButton) {
+          const mapped = locationSuggestions._addressGeocodeRows?.[Number(mapButton.dataset.addressMapIndex)];
+          if (mapped) fillLocationFormFromSuggestion(mapped);
+        }
+      });
+    }
+    ["locBuilding", "locAreaName", "locSubZone", "locZoneName", "locEmirate", "locCountry", "locPostalCode"].forEach(id => {
+      document.getElementById(id)?.addEventListener("input", rebuildLocationFullAddress);
+    });
 
     // Close modals: X / Cancel buttons (data-close-modal) and overlay click
     document.addEventListener("click", event => {
@@ -1089,15 +1616,21 @@ window.ViewControllers.offersView = {
       e.preventDefault();
       const data = {
         building: document.querySelector("#locBuilding").value.trim(),
+        area_name: document.querySelector("#locAreaName")?.value.trim() || null,
         zone_name: document.querySelector("#locZoneName")?.value.trim() || null,
+        sub_zone: document.querySelector("#locSubZone")?.value.trim() || null,
         location_category: document.querySelector("#locCategory")?.value.trim() || null,
         emirate: document.querySelector("#locEmirate")?.value.trim() || null,
         zone_id: document.querySelector("#locZoneId")?.value.trim() || null,
+        cid: document.querySelector("#locCid")?.value.trim() || null,
         full_address: document.querySelector("#locFullAddress")?.value.trim() || null,
         country: document.querySelector("#locCountry")?.value.trim() || null,
         postal_code: document.querySelector("#locPostalCode")?.value.trim() || null,
         ga_id: document.querySelector("#locGaId")?.value.trim() || null,
-        area_type: document.querySelector("#locAreaType")?.value.trim() || null,
+        retail_4_regions: document.querySelector("#locRetail4")?.value.trim() || null,
+        retail_16_areas: document.querySelector("#locRetail16")?.value.trim() || null,
+        latitude: document.querySelector("#locLatitude")?.value.trim() || null,
+        longitude: document.querySelector("#locLongitude")?.value.trim() || null,
         active: document.querySelector("#locActive")?.value !== "false"
       };
       if (!data.building) {
@@ -1121,6 +1654,7 @@ window.ViewControllers.offersView = {
         if (label) label.textContent = `Selected: ${offerAreaLabel(created)}`;
         clearOfferForm();
         await loadOffersForManagement();
+        await loadLocationFilterOptions();
         loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
         loadLocationManagement();
       } catch (error) {
@@ -1131,32 +1665,56 @@ window.ViewControllers.offersView = {
     // ==== ADD PACKAGE (alehda) ====
     document.querySelector("#formAddPackage")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      document.querySelector("#pkgDescription").value = document.querySelector("#pkgDescriptionEditor").innerHTML;
       const data = {
         package_name: document.querySelector("#pkgName").value.trim(),
         package_code: document.querySelector("#pkgCode").value.trim() || null,
         price: document.querySelector("#pkgPrice").value ? parseFloat(document.querySelector("#pkgPrice").value) : null,
-        description: document.querySelector("#pkgDescription").value.trim() || null,
+        description: document.querySelector("#pkgDescriptionEditor").innerHTML || null,
         active: document.querySelector("#pkgActive")?.value !== "false",
-        location_id: pkgSelectedLocation?.id || document.querySelector("#pkgLocationId")?.value || null
+        zone_categories: [...selectedPackageCategories],
+        company_names: [...selectedPackageCompanies],
+        internet_type: document.querySelector("#pkgInternetType")?.value.trim() || "",
+        building_mode: document.querySelector('input[name="pkgBuildingMode"]:checked')?.value || "all",
+        location_ids: [...selectedPackageBuildings.keys()]
       };
       if (!data.package_name) {
         toast("Package name is required", "error");
         return;
       }
+      if (data.price == null || !Number.isFinite(Number(data.price)) || Number(data.price) < 0) {
+        toast("Enter a valid package price", "error");
+        return;
+      }
+      if (!data.zone_categories.length) {
+        toast("Select one or more location categories", "error");
+        return;
+      }
+      if (data.building_mode === "selected" && !data.location_ids.length) {
+        toast("Select one or more buildings from the selected zones", "error");
+        return;
+      }
+      const submitButton = document.querySelector("#pkgSubmitBtn");
+      const wasEditing = Boolean(editingPackageId);
+      if (submitButton) { submitButton.disabled = true; submitButton.textContent = "Saving..."; }
       try {
         if (editingPackageId) await API.offers.updatePackage(editingPackageId, data);
         else await API.offers.createPackage(data);
-        toast(editingPackageId ? "Package updated" : data.location_id ? "Package created and linked with the selected location" : "Package created successfully", "success");
+        toast(wasEditing ? "Package updated" : "Package saved", "success");
         editingPackageId = null;
         document.querySelector("#pkgModalTitle").textContent = "Add New Catalog Package";
         document.querySelector("#pkgSubmitBtn").textContent = "Save Package";
         closeModalById("modalAddPackage");
         document.querySelector("#formAddPackage").reset();
-        clearPkgLocationSelection();
-        await loadOfferCatalog();
-        loadAllFeeds();
+        resetPackageFormState();
+        loadOfferCatalog();
       } catch (error) {
         toast(error.message, "error");
+      } finally {
+        if (submitButton) {
+          submitButton.disabled = false;
+          submitButton.textContent = editingPackageId ? "Update Package" : "Save Package";
+        }
       }
     });
 
@@ -1241,61 +1799,32 @@ window.ViewControllers.offersView = {
     });
 
     document.querySelector("#linkCatalogOfferId")?.addEventListener("change", event => {
-      const offer = linkCatalogOffers.find(row => row.id === event.target.value);
-      if (!offer) return;
-      document.querySelector("#linkOfferName").value = offer.offer_name || "";
-      document.querySelector("#linkDescription").value = offer.description || "";
-      document.querySelector("#linkValidFrom").value = offer.valid_from?.slice(0, 10) || "";
-      document.querySelector("#linkValidTo").value = offer.valid_to?.slice(0, 10) || "";
+      const [kind, id] = String(event.target.value || "").split(":", 2);
+      const item = kind === "discount"
+        ? linkCatalogDiscounts.find(row => String(row.id) === id)
+        : linkCatalogOffers.find(row => String(row.id) === id);
+      if (!item) return;
+      document.querySelector("#linkOfferName").value = item.offer_name || item.discount_name || "";
+      document.querySelector("#linkDescription").value = item.description || item.discount_details || "";
+      document.querySelector("#linkValidFrom").value = item.valid_from?.slice(0, 10) || "";
+      document.querySelector("#linkValidTo").value = item.valid_to?.slice(0, 10) || "";
     });
-
-    // ==== ADD PACKAGE: optional location picker (package us location par available) ====
-    const pkgLocationSearch = document.querySelector("#pkgLocationSearch");
-    const pkgLocationResults = document.querySelector("#pkgLocationResults");
-    if (pkgLocationSearch && pkgLocationResults) {
-      pkgLocationSearch.addEventListener("input", () => {
-        if (pkgSelectedLocation && pkgLocationSearch.value.trim() !== pkgSelectedLocation.building) {
-          clearPkgLocationSelection();
-        }
-        clearTimeout(pkgLocationSearchTimer);
-        const requestId = ++pkgLocationSearchSequence;
-        const term = pkgLocationSearch.value.trim();
-        if (term.length < 2) {
-          pkgLocationResults.style.display = "none";
-          return;
-        }
-        pkgLocationSearchTimer = setTimeout(async () => {
-          try {
-            const locations = await API.offers.locations(term);
-            if (requestId === pkgLocationSearchSequence) renderPkgLocationResults(locations);
-          } catch (error) {
-            if (requestId === pkgLocationSearchSequence) {
-              pkgLocationResults.innerHTML = `<div class="search-result-item">${escapeHtml(error.message)}</div>`;
-              pkgLocationResults.style.display = "block";
-            }
-          }
-        }, 250);
-      });
-      pkgLocationResults.addEventListener("click", event => {
-        const button = event.target.closest("[data-pkg-location-index]");
-        if (!button) return;
-        selectPkgLocation(pkgLocationResultsCache[Number(button.dataset.pkgLocationIndex)]);
-      });
-    }
 
     // ==== LINK SUBMIT: Location + Package + Discount = Location Offer ====
     document.querySelector("#formLinkOffer")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const locationId = linkSelectedLocation?.id || document.querySelector("#linkLocationId")?.value || "";
       const packageId = document.querySelector("#linkPackageId")?.value || "";
-      const catalogOfferId = document.querySelector("#linkCatalogOfferId")?.value || "";
+      const [selectedPromotionKind, selectedPromotionId] = String(document.querySelector("#linkCatalogOfferId")?.value || "").split(":", 2);
+      const catalogOfferId = selectedPromotionKind === "offer" ? selectedPromotionId : "";
+      const discountId = selectedPromotionKind === "discount" ? selectedPromotionId : "";
       if (!locationId) {
         toast("Select a location first — search karke result par click karein", "error");
         document.querySelector("#linkLocationSearch")?.focus();
         return;
       }
       const offerNameValue = document.querySelector("#linkOfferName")?.value.trim() || "";
-      if (!packageId && !offerNameValue && !catalogOfferId) {
+      if (!packageId && !offerNameValue && !catalogOfferId && !discountId) {
         toast(linkModalMode === "feed"
           ? "Offer/Package name lazmi hai — ya Offer Name likhein ya Package select karein"
           : "Select a package — agar koi package mojood nahi to pehle Add Package karein", "error");
@@ -1306,7 +1835,7 @@ window.ViewControllers.offersView = {
         location_id: locationId,
         package_id: packageId || null,
         catalog_offer_id: catalogOfferId || null,
-        discount_id: document.querySelector("#linkDiscountId")?.value || null,
+        discount_id: discountId || null,
         discount_details: document.querySelector("#linkDiscountDetails")?.value.trim() || null,
         description: document.querySelector("#linkDescription")?.value.trim() || null,
         offer_name: offerNameValue || null,
@@ -1347,19 +1876,64 @@ window.ViewControllers.offersView = {
 
     // Catalog delete buttons
     document.addEventListener("click", async event => {
+      const editPromotion = event.target.closest("[data-edit-promotion]");
+      if (editPromotion) {
+        const [kind, id] = String(editPromotion.dataset.editPromotion).split(":", 2);
+        const row = (catalogRows.promotions || []).find(item => item.kind === kind && String(item.id) === id);
+        if (!row) return;
+        try { await loadPromotionFormOptions(); }
+        catch (error) { toast(error.message, "error"); return; }
+        editingPromotionKind = kind;
+        editingPromotionId = id;
+        editingPromotionRow = row;
+        document.querySelector("#catalogOfferName").value = row.name || "";
+        document.querySelector("#catalogOfferCode").value = row.code || "";
+        const description = sanitizePackageEditorContent(row.details || "");
+        document.querySelector("#catalogOfferDescriptionEditor").innerHTML = description;
+        document.querySelector("#catalogOfferDescription").value = description;
+        document.querySelector("#catalogOfferFrom").value = row.valid_from?.slice(0, 10) || "";
+        document.querySelector("#catalogOfferTo").value = row.valid_to?.slice(0, 10) || "";
+        document.querySelector("#catalogOfferActive").value = row.active ? "true" : "false";
+        document.querySelector("#catalogOfferZoneType").value = row.zone_type || "";
+        document.querySelector("#catalogOfferCompany").value = row.company_name || "";
+        renderPromotionPackageOptions(row.package_id || "");
+        document.querySelector("#catalogOfferModalTitle").textContent = "Edit Offer / Discount";
+        document.querySelector("#catalogOfferSubmitBtn").textContent = "Update";
+        openModalById("modalAddOffer");
+        return;
+      }
+      const togglePromotion = event.target.closest("[data-toggle-promotion]");
+      if (togglePromotion) {
+        const [kind, id] = String(togglePromotion.dataset.togglePromotion).split(":", 2);
+        const row = (catalogRows.promotions || []).find(item => item.kind === kind && String(item.id) === id);
+        if (!row) return;
+        try {
+          const commonFields = { zone_type: row.zone_type || "", company_name: row.company_name || "", package_id: row.package_id || null };
+          if (kind === "discount") await API.offers.updateDiscount(id, { ...commonFields, discount_name: row.name, discount_code: row.code, discount_details: row.details, valid_from: row.valid_from, valid_to: row.valid_to, active: !row.active });
+          else await API.offers.updateCatalogOffer(id, { ...commonFields, offer_name: row.name, offer_code: row.code, description: row.details, valid_from: row.valid_from, valid_to: row.valid_to, active: !row.active });
+          toast(row.active ? "Promotion moved to draft" : "Promotion published", "success");
+          await loadOfferCatalog();
+        } catch (error) { toast(error.message, "error"); }
+        return;
+      }
+      const deletePromotion = event.target.closest("[data-delete-promotion]");
+      if (deletePromotion) {
+        const [kind, id] = String(deletePromotion.dataset.deletePromotion).split(":", 2);
+        const row = (catalogRows.promotions || []).find(item => item.kind === kind && String(item.id) === id);
+        if (!row || !window.confirm(`Delete "${row.name}"? Linked feeds must be unlinked first.`)) return;
+        try {
+          if (kind === "discount") await API.offers.deleteDiscount(id);
+          else await API.offers.deleteCatalogOffer(id);
+          toast("Offer / discount deleted", "success");
+          await loadOfferCatalog();
+        } catch (error) { toast(error.message, "error"); }
+        return;
+      }
       const editPackage = event.target.closest("[data-edit-package]");
       if (editPackage) {
-        const row = catalogRows.packages.find(item => item.id === editPackage.dataset.editPackage);
+        const row = catalogRows.packages.find(item => String(item.id) === String(editPackage.dataset.editPackage));
         if (!row) return;
-        editingPackageId = row.id;
-        document.querySelector("#pkgName").value = row.package_name || "";
-        document.querySelector("#pkgCode").value = row.package_code || "";
-        document.querySelector("#pkgPrice").value = row.price ?? "";
-        document.querySelector("#pkgDescription").value = row.description || "";
-        document.querySelector("#pkgActive").value = row.active ? "true" : "false";
-        document.querySelector("#pkgModalTitle").textContent = "Edit Package";
-        document.querySelector("#pkgSubmitBtn").textContent = "Update Package";
-        openModalById("modalAddPackage");
+        populatePackageForm(row);
         return;
       }
       const editDiscount = event.target.closest("[data-edit-discount]");
@@ -1396,10 +1970,16 @@ window.ViewControllers.offersView = {
       }
       const togglePackage = event.target.closest("[data-toggle-package]");
       if (togglePackage) {
-        const row = catalogRows.packages.find(item => item.id === togglePackage.dataset.togglePackage);
+        const row = catalogRows.packages.find(item => String(item.id) === String(togglePackage.dataset.togglePackage));
         if (!row) return;
-        try { await API.offers.updatePackage(row.id, { ...row, active: !row.active }); await loadOfferCatalog(); }
+        togglePackage.disabled = true;
+        try {
+          await API.offers.updatePackage(row.id, { ...row, active: !row.active });
+          toast(row.active ? "Package moved to draft" : "Package published", "success");
+          loadOfferCatalog();
+        }
         catch (error) { toast(error.message, "error"); }
+        finally { togglePackage.disabled = false; }
         return;
       }
       const toggleDiscount = event.target.closest("[data-toggle-discount]");
@@ -1431,12 +2011,19 @@ window.ViewControllers.offersView = {
       const packageButton = event.target.closest("[data-delete-package]");
       if (packageButton) {
         if (!window.confirm("Delete this package? Agar ye kisi Location Offer ke sath linked hai to pehle wo offer delete karein.")) return;
+        packageButton.disabled = true;
         try {
           await API.offers.deletePackage(packageButton.dataset.deletePackage);
           toast("Package deleted", "success");
-          await loadOfferCatalog();
+          selectedPackageCatalogIds.delete(String(packageButton.dataset.deletePackage));
+          catalogRows.packages = (catalogRows.packages || []).filter(row => String(row.id) !== String(packageButton.dataset.deletePackage));
+          renderFilteredPackageCatalog();
+          packageButton.closest("tr")?.remove();
+          loadOfferCatalog();
         } catch (error) {
           toast(error.message, "error");
+        } finally {
+          packageButton.disabled = false;
         }
         return;
       }
@@ -1479,6 +2066,7 @@ window.ViewControllers.offersView = {
           const row = locationManagementRows.find(location => location.id === item.id);
           return `${row?.building || item.id}: ${item.error}`;
         });
+        await loadLocationFilterOptions();
         await loadLocationManagement();
         loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
         if (failedNames.length) {
@@ -1495,10 +2083,13 @@ window.ViewControllers.offersView = {
         if (!row) return;
         editingCatalogLocationId = row.id;
         const fields = {
-          locBuilding: row.building, locZoneName: row.zone_name, locZoneId: row.zone_id,
-          locCategory: row.location_category, locEmirate: row.emirate, locGaId: row.ga_id,
-          locAreaType: row.area_type, locFullAddress: row.full_address, locCountry: row.country,
-          locPostalCode: row.postal_code, locActive: row.active ? "true" : "false"
+          locBuilding: row.building, locAreaName: row.area_name, locZoneName: row.zone_name, locSubZone: row.sub_zone,
+          locZoneId: row.zone_id,
+          locCategory: row.location_category || row.zone_type || row.area_type, locEmirate: row.emirate, locGaId: row.ga_id,
+          locCid: row.cid, locRetail4: row.retail_4_regions, locRetail16: row.retail_16_areas,
+          locFullAddress: row.full_address, locCountry: row.country,
+          locPostalCode: row.postal_code, locLatitude: row.latitude, locLongitude: row.longitude,
+          locAddressSearch: row.full_address, locActive: row.active ? "true" : "false"
         };
         Object.entries(fields).forEach(([id, value]) => { const input = document.getElementById(id); if (input) input.value = value ?? ""; });
         document.querySelector("#locModalTitle").textContent = "Edit Location";
@@ -1534,6 +2125,7 @@ window.ViewControllers.offersView = {
         selectedLocationIds.delete(location.id);
         syncLocationBulkControls();
         if (selectedOfferLocation?.id === location.id) selectedOfferLocation = null;
+        await loadLocationFilterOptions();
         await loadLocationManagement();
         loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
       } catch (error) {
@@ -1553,11 +2145,69 @@ window.ViewControllers.offersView = {
       if (files.length) importOffersFiles(files);
     });
     document.querySelector("#refreshOfferCatalog")?.addEventListener("click", loadOfferCatalog);
+    document.querySelector("#packageCatalogSearch")?.addEventListener("input", renderFilteredPackageCatalog);
+    ["#packageCategoryFilter", "#packageStatusFilter", "#packageBuildingModeFilter"].forEach(selector =>
+      document.querySelector(selector)?.addEventListener("change", renderFilteredPackageCatalog));
+    document.querySelector("#packageCatalogTable")?.addEventListener("change", event => {
+      const checkbox = event.target.closest("[data-package-select]");
+      if (!checkbox) return;
+      const id = String(checkbox.dataset.packageSelect);
+      if (checkbox.checked) selectedPackageCatalogIds.add(id);
+      else selectedPackageCatalogIds.delete(id);
+      renderFilteredPackageCatalog();
+    });
+    document.querySelector("#packageSelectAll")?.addEventListener("change", event => {
+      document.querySelectorAll("#packageCatalogTable [data-package-select]").forEach(checkbox => {
+        const id = String(checkbox.dataset.packageSelect);
+        if (event.target.checked) selectedPackageCatalogIds.add(id);
+        else selectedPackageCatalogIds.delete(id);
+      });
+      renderFilteredPackageCatalog();
+    });
+    document.querySelector("#bulkDeletePackagesBtn")?.addEventListener("click", async event => {
+      const ids = [...selectedPackageCatalogIds];
+      if (!ids.length || !window.confirm(`Delete ${ids.length} selected package(s)? Packages linked to feeds will be skipped.`)) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.firstChild.textContent = "Deleting selected (";
+      try {
+        const result = await API.offers.bulkDeletePackages(ids);
+        const deletedIds = new Set((result.deleted || []).map(String));
+        deletedIds.forEach(id => selectedPackageCatalogIds.delete(id));
+        catalogRows.packages = (catalogRows.packages || []).filter(row => !deletedIds.has(String(row.id)));
+        renderFilteredPackageCatalog();
+        const skippedCount = (result.skipped || []).length;
+        toast(`${deletedIds.size} package(s) deleted${skippedCount ? `; ${skippedCount} linked package(s) skipped` : ""}`, skippedCount ? "error" : "success");
+        if (skippedCount) {
+          const names = result.skipped.slice(0, 5).map(row => `${row.package_name} (${row.feed_count} feeds)`).join(", ");
+          document.querySelector("#packageCatalogStatus").textContent = `Skipped linked packages: ${names}${skippedCount > 5 ? ` and ${skippedCount - 5} more` : ""}`;
+        }
+        loadOfferCatalog();
+      } catch (error) {
+        toast(error.message, "error");
+      } finally {
+        button.disabled = selectedPackageCatalogIds.size === 0;
+        button.firstChild.textContent = "Delete selected (";
+      }
+    });
 
     const categoryFilter = document.querySelector("#locationCategoryFilter");
     if (categoryFilter) {
       categoryFilter.addEventListener("change", () => loadLocationsByCategory(categoryFilter.value, 1));
     }
+
+    ["#locationSearchInput"].forEach(selector => {
+      document.querySelector(selector)?.addEventListener("input", () => {
+        clearTimeout(locationSearchTimer);
+        locationSearchTimer = setTimeout(() => loadLocationManagement(1), 300);
+      });
+    });
+    ["#locationZoneFilter", "#locationZoneTypeFilter", "#locationStatusFilter"].forEach(selector => {
+      document.querySelector(selector)?.addEventListener("change", () => loadLocationManagement(1));
+    });
+    document.querySelector("#locationsPageSize")?.addEventListener("change", () => loadLocationManagement(1));
+    document.querySelector("#locationsPrevBtn")?.addEventListener("click", () => loadLocationManagement(locationPage - 1));
+    document.querySelector("#locationsNextBtn")?.addEventListener("click", () => loadLocationManagement(locationPage + 1));
 
     // ==== ALL FEEDS: search + pagination + row actions (first tab) ====
     const feedsSearch = document.querySelector("#feedsSearch");
@@ -1646,10 +2296,8 @@ window.ViewControllers.offersView = {
       }
     });
 
-    await loadOfferCatalog();
-    await loadLocationsByCategory();
-    loadLocationManagement();
-    loadAllFeeds(1);
+    // Load the package feed first. Location management data is fetched only
+    // when its tab is opened so its large catalog queries cannot delay feeds.
   },
 
   render() {
@@ -1718,6 +2366,12 @@ window.ViewControllers.offersView = {
       case "discount-sheet":
         openCatalogImportModal(action.replace("-sheet", ""));
         break;
+      case "promotion-sheet":
+        openCatalogImportModal("promotion");
+        break;
+      case "promotion-manual":
+        openNewPromotionModal();
+        break;
       case "location-manual":
         editingCatalogLocationId = null;
         document.querySelector("#formAddLocation")?.reset();
@@ -1726,12 +2380,7 @@ window.ViewControllers.offersView = {
         openModalById("modalAddLocation");
         break;
       case "package-manual":
-        editingPackageId = null;
-        document.querySelector("#formAddPackage")?.reset();
-        document.querySelector("#pkgModalTitle").textContent = "Add New Catalog Package";
-        document.querySelector("#pkgSubmitBtn").textContent = "Save Package";
-        clearPkgLocationSelection();
-        openModalById("modalAddPackage");
+        openNewPackageModal();
         break;
       case "offer-manual":
         editingCatalogOfferId = null;

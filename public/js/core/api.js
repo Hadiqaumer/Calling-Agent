@@ -271,21 +271,25 @@ const API = {
   },
   offers: {
     locations: (q) => api(`/offers/locations?q=${encodeURIComponent(q)}`),
-    feeds: (q = "", page = 1, pageSize = 20) => api(`/offers/feeds?${new URLSearchParams({
+    geocodeAddress: (q) => api(`/offers/geocode?q=${encodeURIComponent(q)}`),
+    feeds: (q = "", page = 1, pageSize = 20) => api(`/offers/auto-feeds?${new URLSearchParams({
       q,
       page: String(page),
       pageSize: String(pageSize)
     })}`),
-    allLocations: (q = "", page = 1) => api(`/offers/all-locations?${new URLSearchParams({
-      q,
-      page: String(page)
+    allLocations: (q = "", page = 1, pageSize = 50, filters = {}) => api(`/offers/all-locations?${new URLSearchParams({
+      q, page: String(page), pageSize: String(pageSize), ...filters
     })}`),
+    locationFilterOptions: () => api("/offers/location-filter-options"),
     locationsByCategory: (category = "", page = 1) => api(`/offers/locations-by-category?${new URLSearchParams({
       category,
       page: String(page)
     })}`),
     offerPackages: () => api("/offers/offer-packages"),
     catalog: () => api("/offers/catalog"),
+    packagePlansByLocation: (building, zoneName = "", category = "") => api(`/offers/package-plans?${new URLSearchParams({
+      building, zone_name: zoneName, location_category: category
+    }).toString()}`),
     serviceability: (address) => api(`/offers/serviceability?${new URLSearchParams({ address }).toString()}`),
     byLocation: (building, zoneName, category) => api(`/offers?${new URLSearchParams({
       building,
@@ -305,9 +309,13 @@ const API = {
     createPackage: (data) => api("/offers/packages", { method: "POST", body: JSON.stringify(data) }),
     updatePackage: (id, data) => api(`/offers/packages/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deletePackage: (id) => api(`/offers/packages/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    bulkDeletePackages: (ids) => api("/offers/packages/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    packageFormOptions: () => api("/offers/package-form-options"),
+    packageLocations: (categories, q = "") => api(`/offers/package-locations?${new URLSearchParams({ categories: JSON.stringify(categories), q })}`),
     createCatalogOffer: (data) => api("/offers/catalog-offers", { method: "POST", body: JSON.stringify(data) }),
     updateCatalogOffer: (id, data) => api(`/offers/catalog-offers/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deleteCatalogOffer: (id) => api(`/offers/catalog-offers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    promotionFormOptions: () => api("/offers/promotion-form-options"),
     createDiscount: (data) => api("/offers/discounts", { method: "POST", body: JSON.stringify(data) }),
     updateDiscount: (id, data) => api(`/offers/discounts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     deleteDiscount: (id) => api(`/offers/discounts/${encodeURIComponent(id)}`, { method: "DELETE" }),

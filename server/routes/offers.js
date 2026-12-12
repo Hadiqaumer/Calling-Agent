@@ -70,7 +70,15 @@ function locationMatchScore(query, candidate) {
 }
 
 function bestLocationMatch(query, location) {
+  const queryWords = locationTokens(query);
+  const candidateWords = new Set([
+    ...locationTokens(location.building), ...locationTokens(location.zone_name),
+    ...locationTokens(location.ga_id), ...locationTokens(location.package)
+  ]);
+  const matchedWords = queryWords.filter(word => candidateWords.has(word)).length;
+  const wordScore = matchedWords ? Math.min(80, 35 + matchedWords * 12) : 0;
   return Math.max(
+    wordScore,
     locationMatchScore(query, location.building),
     locationMatchScore(query, location.zone_name),
     locationMatchScore(query, location.ga_id),
@@ -129,7 +137,8 @@ function normalizeHeader(value) {
 
 const importHeaderAliases = {
   building: ["building", "building_name", "tower", "tower_name", "towers_community", "community", "property", "property_name", "development", "location", "location_name", "site_name", "address"],
-  zone_name: ["zone_name", "zone", "area", "area_name", "district", "city"],
+  zone_name: ["zone_name", "zone", "district", "city"],
+  area_name: ["area_name", "area", "community"],
   location_category: ["location_category", "location_package", "category", "network", "coverage_type", "location_type", "provider"],
   ga_id: ["ga_id", "gaid", "gid", "gid_info", "eid", "global_area_id"],
   location_id: ["location_id", "location_uuid", "record_id"],
@@ -148,6 +157,10 @@ const importHeaderAliases = {
   residential_units: ["residential_units", "units", "unit_count"],
   package_name: ["package_name", "package", "offer_name", "offer", "plan_name", "plan", "product_name", "service_plan", "product", "name"],
   package_code: ["package_code", "package_id", "offer_code", "plan_code", "product_code", "sku"],
+  zone_categories: ["zone_categories", "location_categories", "zone_types", "area_types"],
+  company_names: ["company_names", "companies", "company", "company_name"],
+  internet_type: ["internet_type", "internet", "connection_type"],
+  building_mode: ["building_mode"],
   description: ["description", "package_description", "offer_description", "details"],
   price: ["price", "monthly_price", "monthly_fee", "amount", "fee"],
   discount_code: ["discount_code", "promo_code", "promotion_code"],
@@ -191,20 +204,21 @@ function inferRowLocationCategory(fields, sheetName) {
 function parseLocationRow(fields, rowNumber) {
   const building = String(fields.building || "").trim();
   if (!building) throw new Error(`Row ${rowNumber}: building is required`);
+  const combinedType = String(fields.location_category || fields.zone_type || fields.area_type || inferRowLocationCategory(fields, fields.sheet_name || "") || "").trim();
 
   const location = {
     building,
     zoneName: String(fields.zone_name || "").trim(),
-    category: inferRowLocationCategory(fields, fields.sheet_name || ""),
+    category: combinedType,
     gaId: String(fields.ga_id || "").trim(),
-    areaType: String(fields.area_type || "").trim(),
+    areaType: combinedType,
     retail4Regions: String(fields.retail_4_regions || "").trim(),
     retail16Areas: String(fields.retail_16_areas || "").trim(),
     emirate: String(fields.emirate || "").trim(),
     zoneId: String(fields.zone_id || "").trim(),
     taawunProjectCode: String(fields.taawun_project_code || "").trim(),
     taawunProjectName: String(fields.taawun_project_name || "").trim(),
-    zoneType: String(fields.zone_type || "").trim(),
+    zoneType: combinedType,
     subZone: String(fields.sub_zone || "").trim(),
     pisArea: String(fields.pis_area || "").trim(),
     residentialUnits: String(fields.residential_units || "").trim(),
@@ -428,7 +442,11 @@ function parseWorkbook(workbook) {
             packageCode,
             packageName: name,
             description: String(fields.description || "").trim(),
-            price: parsePrice(fields.price, rowNumber)
+          price: parsePrice(fields.price, rowNumber),
+          zoneCategories: fields.zone_categories || fields.location_category || fields.area_type || fields.zone_type || "",
+          companyNames: fields.company_names || "",
+          internetType: String(fields.internet_type || "").trim(),
+          buildingMode: String(fields.building_mode || "all").trim()
           };
           const previous = packagesByKey.get(packageRecord.key);
           if (previous) {
@@ -623,6 +641,11 @@ async function locationExists(db, offer) {
 
 async function savePackageCatalogRow(client, item) {
   const code = item.packageCode || "";
+  const description = sanitizePackageDescription(item.description || "");
+  const categories = normalizePackageStringList(item.zoneCategories, "Location categories");
+  const companies = normalizePackageStringList(item.companyNames, "Company names", 30);
+  const internetType = String(item.internetType || "").trim();
+  const buildingMode = String(item.buildingMode || "all").trim();
   let result = code
     ? await client.query(
       "SELECT id FROM catalog_packages WHERE LOWER(BTRIM(package_code)) = LOWER($1) LIMIT 1",
@@ -645,17 +668,25 @@ async function savePackageCatalogRow(client, item) {
          package_name = $2,
          description = COALESCE(NULLIF($3, ''), description),
          price = COALESCE($4, price),
+         zone_categories = COALESCE($6::text[], zone_categories),
+         company_names = COALESCE($7::text[], company_names),
+         internet_type = COALESCE(NULLIF($8, ''), internet_type),
+         building_mode = COALESCE(NULLIF($9, ''), building_mode),
          updated_at = CURRENT_TIMESTAMP
        WHERE id = $5 RETURNING id`,
-      [code, item.packageName, item.description || "", item.price, result.rows[0].id]
+      [code, item.packageName, description, item.price, result.rows[0].id,
+        categories.length ? categories : null, companies.length ? companies : null, internetType, categories.length ? buildingMode : ""]
     );
+    if (categories.length) await syncPackageLocationLinks(client, updated.rows[0].id, categories, buildingMode, item.locationIds || []);
     return { id: updated.rows[0].id, created: false };
   }
   const inserted = await client.query(
-    `INSERT INTO catalog_packages (package_code, package_name, description, price)
-     VALUES (NULLIF($1, ''), $2, $3, $4) RETURNING id`,
-    [code, item.packageName, item.description || "", item.price]
+    `INSERT INTO catalog_packages
+       (package_code, package_name, description, price, zone_categories, company_names, internet_type, building_mode)
+     VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [code, item.packageName, description, item.price, categories, companies, internetType, buildingMode]
   );
+  if (categories.length) await syncPackageLocationLinks(client, inserted.rows[0].id, categories, buildingMode, item.locationIds || []);
   return { id: inserted.rows[0].id, created: true };
 }
 
@@ -701,6 +732,16 @@ async function saveDiscountCatalogRow(client, item) {
 
 async function saveOfferCatalogRow(client, item) {
   const code = item.offerCode || "";
+  const zoneType = String(item.zoneType || "").trim();
+  const companyName = String(item.companyName || "").trim();
+  let packageId = String(item.packageId || "").trim();
+  const packageName = String(item.packageName || "").trim();
+  if (!packageId && packageName) {
+    const packageResult = await client.query("SELECT id FROM catalog_packages WHERE LOWER(BTRIM(package_name)) = LOWER($1) LIMIT 1", [packageName]);
+    if (!packageResult.rows.length) throw new Error(`Package not found: ${packageName}`);
+    packageId = packageResult.rows[0].id;
+  }
+  if (packageId && !uuidPattern.test(packageId)) throw new Error("Offer import contains an invalid package id");
   let result = code
     ? await client.query("SELECT id FROM catalog_offers WHERE LOWER(BTRIM(offer_code)) = LOWER($1) LIMIT 1", [code])
     : { rows: [] };
@@ -718,16 +759,19 @@ async function saveOfferCatalogRow(client, item) {
          offer_code = COALESCE(NULLIF($1, ''), offer_code), offer_name = $2,
          description = COALESCE(NULLIF($3, ''), description),
          valid_from = COALESCE($4, valid_from), valid_to = COALESCE($5, valid_to),
+         zone_type = COALESCE(NULLIF($7, ''), zone_type),
+         company_name = COALESCE(NULLIF($8, ''), company_name),
+         package_id = COALESCE($9::uuid, package_id),
          updated_at = CURRENT_TIMESTAMP
        WHERE id = $6 RETURNING id`,
-      [code, item.offerName, item.description || "", item.validFrom, item.validTo, result.rows[0].id]
+      [code, item.offerName, item.description || "", item.validFrom, item.validTo, result.rows[0].id, zoneType, companyName, packageId || null]
     );
     return { id: updated.rows[0].id, created: false };
   }
   const inserted = await client.query(
-    `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to)
-     VALUES (NULLIF($1, ''), $2, $3, $4, $5) RETURNING id`,
-    [code, item.offerName, item.description || "", item.validFrom, item.validTo]
+    `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to, zone_type, company_name, package_id)
+     VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6, $7, NULLIF($8, '')::uuid) RETURNING id`,
+    [code, item.offerName, item.description || "", item.validFrom, item.validTo, zoneType, companyName, packageId]
   );
   return { id: inserted.rows[0].id, created: true };
 }
@@ -875,6 +919,57 @@ router.get("/locations-by-category", canManageOffers, async (req, res) => {
   }
 });
 
+router.get("/geocode", canManageOffers, async (req, res) => {
+  const address = String(req.query.q || "").trim();
+  if (address.length < 3) return res.json({ suggestions: [], lookup_available: Boolean(process.env.MAPTILER_API_KEY) });
+  const apiKey = process.env.MAPTILER_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: "Address lookup is not configured. Enter the location fields manually." });
+  try {
+    const params = new URLSearchParams({ key: apiKey, limit: "6", language: "en", autocomplete: "true" });
+    const response = await fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(address)}.json?${params}`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return res.status(502).json({ error: `Address lookup returned HTTP ${response.status}` });
+    const data = await response.json();
+    const contextValue = (feature, types) => {
+      const values = feature.context || [];
+      for (const type of types) {
+        const match = values.find(item => String(item.id || "").startsWith(`${type}.`));
+        if (match?.text) return match.text;
+      }
+      return "";
+    };
+    const suggestions = (data.features || []).map(feature => {
+      const center = feature.center || [];
+      const type = Array.isArray(feature.place_type) ? feature.place_type[0] || "" : "";
+      const areaName = contextValue(feature, ["neighborhood", "locality"]);
+      const zoneName = contextValue(feature, ["place", "district", "region"]);
+      const country = contextValue(feature, ["country"]);
+      const emirate = contextValue(feature, ["region"]);
+      const subZone = contextValue(feature, ["neighborhood"]);
+      return {
+        source: "maptiler",
+        building: String(feature.text || feature.properties?.name || "").slice(0, 255),
+        full_address: String(feature.place_name || feature.text || "").slice(0, 2000),
+        area_name: areaName || String(feature.text || "").slice(0, 255),
+        zone_name: zoneName,
+        sub_zone: subZone,
+        zone_type: type,
+        // The geocoder classifies the zone/feature; it cannot infer whether
+        // the area is residential, retail, commercial, etc.
+        area_type: "",
+        emirate,
+        country,
+        postal_code: contextValue(feature, ["postcode"]),
+        latitude: Number.isFinite(Number(center[1])) ? Number(center[1]) : null,
+        longitude: Number.isFinite(Number(center[0])) ? Number(center[0]) : null,
+        provider_place_id: feature.id || ""
+      };
+    }).filter(feature => feature.full_address);
+    res.json({ suggestions, lookup_available: true });
+  } catch (error) {
+    res.status(502).json({ error: `Address lookup failed: ${error.message}` });
+  }
+});
+
 router.get("/locations", canManageOffers, async (req, res) => {
   const search = String(req.query.q || "").trim();
   if (search.length < 2) return res.json([]);
@@ -885,12 +980,13 @@ router.get("/locations", canManageOffers, async (req, res) => {
          LOWER(BTRIM(building)),
          LOWER(BTRIM(COALESCE(zone_name, ''))),
          LOWER(BTRIM(COALESCE(package, '')))
-       ) id, building, zone_name, package AS location_category, ga_id, latitude, longitude,
-         emirate, zone_id, area_type, full_address, country, postal_code, retail_4_regions, retail_16_areas,
+       ) id, building, area_name, zone_name, sub_zone, package AS location_category, ga_id, cid, latitude, longitude,
+         emirate, zone_id, zone_type, area_type, full_address, country, postal_code, retail_4_regions, retail_16_areas,
          taawun_project_code, taawun_project_name, zone_type, sub_zone, pis_area
        FROM locations
        WHERE active = TRUE AND building IS NOT NULL AND BTRIM(building) <> ''
-         AND (building ILIKE $1 OR zone_name ILIKE $1 OR ga_id ILIKE $1 OR package ILIKE $1
+         AND (building ILIKE $1 OR area_name ILIKE $1 OR zone_name ILIKE $1 OR sub_zone ILIKE $1
+           OR zone_type ILIKE $1 OR ga_id ILIKE $1 OR cid ILIKE $1 OR package ILIKE $1
            OR emirate ILIKE $1 OR zone_id ILIKE $1 OR full_address ILIKE $1
            OR country ILIKE $1 OR postal_code ILIKE $1 OR retail_4_regions ILIKE $1
            OR retail_16_areas ILIKE $1 OR taawun_project_name ILIKE $1
@@ -912,33 +1008,68 @@ router.get("/locations", canManageOffers, async (req, res) => {
 
 // Locations Management list: alehda add ki gayi (aur imported) tamam
 // locations ki paged list — har row se seedha Link / Delete kiya ja sakta hai.
+router.get("/location-filter-options", canManageOffers, async (req, res) => {
+  try {
+    const [{ rows: zones }, { rows: categories }] = await Promise.all([
+      query(`SELECT DISTINCT BTRIM(zone_name) AS value FROM locations
+              WHERE NULLIF(BTRIM(zone_name), '') IS NOT NULL ORDER BY value`),
+      query(`SELECT DISTINCT COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')) AS value
+               FROM locations
+              WHERE COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')) IS NOT NULL
+              ORDER BY value`)
+    ]);
+    res.json({ zones: zones.map(row => row.value), categories: categories.map(row => row.value) });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get("/all-locations", canManageOffers, async (req, res) => {
   const search = String(req.query.q || "").trim();
   const parsedPage = Number.parseInt(String(req.query.page || "1"), 10);
   const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
-  const pageSize = 50;
+  const requestedPageSize = Number.parseInt(String(req.query.pageSize || "50"), 10);
+  const pageSize = [25, 50, 100].includes(requestedPageSize) ? requestedPageSize : 50;
+  const zoneFilter = String(req.query.zone_name || "").trim();
+  const categoryFilter = String(req.query.location_category || "").trim();
+  const statusFilter = String(req.query.status || "").trim().toLowerCase();
   try {
     const term = `%${search}%`;
-    const where = `
-      WHERE building IS NOT NULL AND BTRIM(building) <> ''
-        AND ($1 = '' OR building ILIKE $2 OR zone_name ILIKE $2 OR package ILIKE $2
-          OR emirate ILIKE $2 OR ga_id ILIKE $2 OR zone_id ILIKE $2)`;
+    const values = [search, term, zoneFilter, categoryFilter];
+    const conditions = [
+      "building IS NOT NULL AND BTRIM(building) <> ''",
+      `($1 = '' OR building ILIKE $2 OR full_address ILIKE $2 OR area_name ILIKE $2 OR zone_name ILIKE $2
+        OR sub_zone ILIKE $2 OR zone_type ILIKE $2 OR area_type ILIKE $2 OR package ILIKE $2
+        OR emirate ILIKE $2 OR country ILIKE $2 OR postal_code ILIKE $2 OR ga_id ILIKE $2 OR cid ILIKE $2
+        OR zone_id ILIKE $2 OR retail_4_regions ILIKE $2 OR retail_16_areas ILIKE $2)`,
+      "($3 = '' OR LOWER(BTRIM(COALESCE(zone_name, ''))) = LOWER($3))",
+      "($4 = '' OR LOWER(COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), ''))) = LOWER($4))"
+    ];
+    if (statusFilter === "active" || statusFilter === "draft") {
+      values.push(statusFilter === "active");
+      conditions.push(`active = $${values.length}`);
+    }
+    const where = `WHERE ${conditions.join(" AND ")}`;
     const { rows: countRows } = await query(
       `SELECT COUNT(*)::int AS total FROM locations ${where}`,
-      [search, term]
+      values
     );
     const total = countRows[0].total;
+    const offset = (page - 1) * pageSize;
     const { rows } = await query(
-      `SELECT id, building, zone_name, package AS location_category, ga_id,
-              area_type, emirate, zone_id, full_address, country, postal_code, retail_4_regions, retail_16_areas,
+      `SELECT id, building, zone_name,
+              COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')) AS location_category, ga_id,
+              area_name, cid, COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')) AS zone_type,
+              COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')) AS area_type, emirate, zone_id, sub_zone,
+              full_address, country, postal_code, retail_4_regions, retail_16_areas,
               residential_units, latitude, longitude, active
          FROM locations
          ${where}
-        ORDER BY LOWER(BTRIM(building)), LOWER(BTRIM(COALESCE(zone_name, '')))
-        LIMIT $3 OFFSET $4`,
-      [search, term, pageSize, (page - 1) * pageSize]
+        ORDER BY LOWER(BTRIM(building)), LOWER(BTRIM(COALESCE(zone_name, ''))), id
+        LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      [...values, pageSize, offset]
     );
-    res.json({ rows, total, page, pageSize, totalPages: Math.ceil(total / pageSize) });
+    res.json({ rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1025,6 +1156,84 @@ router.get("/feeds", canManageOffers, async (req, res) => {
   }
 });
 
+// Automatic pricing plans are generated from every active saved package.
+router.get("/auto-feeds", canManageOffers, async (req, res) => {
+  const search = String(req.query.q || "").trim();
+  const parsedPage = Number.parseInt(String(req.query.page || "1"), 10);
+  const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const parsedSize = Number.parseInt(String(req.query.pageSize || "20"), 10);
+  const pageSize = Number.isInteger(parsedSize) && parsedSize > 0 && parsedSize <= 100 ? parsedSize : 20;
+  const term = `%${search}%`;
+  const base = `
+    WITH promotions AS (
+      SELECT o.id, o.offer_name AS name, o.description AS details, o.zone_type, o.company_name,
+             o.package_id, o.valid_from, o.valid_to
+        FROM catalog_offers o WHERE o.active = TRUE
+      UNION
+      SELECT DISTINCT d.id, d.discount_name AS name, d.discount_details AS details, d.zone_type, d.company_name,
+             d.package_id, d.valid_from, d.valid_to
+        FROM catalog_discounts d
+       WHERE d.active = TRUE
+    ), generated AS (
+      SELECT p.id AS package_id, p.package_name, p.package_code, p.description, p.price,
+             p.building_mode, p.zone_categories,
+             ARRAY_TO_STRING(p.company_names, ', ') AS company_names,
+             zones.zone_names,
+             COALESCE(promo.promotion_names, '') AS promotion_names,
+             COALESCE(promo.promotion_details, '') AS promotion_details,
+             COALESCE(promo.promotion_count, 0)::int AS promotion_count,
+             promo.valid_from, promo.valid_to
+        FROM catalog_packages p
+        LEFT JOIN LATERAL (
+          SELECT STRING_AGG(DISTINCT NULLIF(BTRIM(l.package), ''),
+                             ', ' ORDER BY NULLIF(BTRIM(l.package), '')) AS zone_names
+            FROM locations l
+           WHERE l.active = TRUE AND NULLIF(BTRIM(l.building), '') IS NOT NULL
+             AND ((p.building_mode = 'all' AND l.package = ANY(p.zone_categories))
+               OR (p.building_mode = 'selected' AND EXISTS (
+                 SELECT 1 FROM location_packages lp WHERE lp.package_id = p.id AND lp.location_id = l.id
+               )))
+        ) zones ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT STRING_AGG(DISTINCT promo.name, ', ' ORDER BY promo.name) AS promotion_names,
+                 STRING_AGG(DISTINCT NULLIF(promo.details, ''), ' | ' ORDER BY NULLIF(promo.details, ''))
+                   FILTER (WHERE NULLIF(promo.details, '') IS NOT NULL) AS promotion_details,
+                 COUNT(DISTINCT promo.id)::int AS promotion_count,
+                 MIN(promo.valid_from) AS valid_from, MAX(promo.valid_to) AS valid_to
+            FROM promotions promo
+           WHERE (promo.package_id = p.id
+             OR EXISTS (SELECT 1 FROM package_discount_links pdl WHERE pdl.discount_id = promo.id AND pdl.package_id = p.id)
+             OR (promo.package_id IS NULL
+               AND (NULLIF(BTRIM(promo.zone_type), '') IS NOT NULL OR NULLIF(BTRIM(promo.company_name), '') IS NOT NULL)))
+             AND (NULLIF(BTRIM(promo.zone_type), '') IS NULL OR promo.zone_type = ANY(p.zone_categories))
+             AND (NULLIF(BTRIM(promo.company_name), '') IS NULL OR promo.company_name = ANY(p.company_names))
+        ) promo ON TRUE
+       WHERE p.active = TRUE
+         AND ($1 = '' OR p.package_name ILIKE $2 OR p.package_code ILIKE $2 OR p.description ILIKE $2
+           OR ARRAY_TO_STRING(p.company_names, ', ') ILIKE $2 OR zones.zone_names ILIKE $2
+           OR promo.promotion_names ILIKE $2 OR promo.promotion_details ILIKE $2)
+    )`;
+  try {
+    const { rows } = await query(
+      `${base} SELECT (COUNT(*) OVER())::int AS total,
+              (COUNT(*) FILTER (WHERE promotion_count > 0) OVER())::int AS with_promotions,
+              ROW_NUMBER() OVER (ORDER BY package_name, package_id)::int AS row_number,
+              generated.* FROM generated ORDER BY package_name, package_id
+         LIMIT $3 OFFSET $4`,
+      [search, term, pageSize, (page - 1) * pageSize]
+    );
+    const total = rows[0]?.total || 0;
+    const withPromotions = rows[0]?.with_promotions || 0;
+    rows.forEach(row => { delete row.total; delete row.with_promotions; });
+    res.json({
+      rows, total, with_promotions: withPromotions,
+      page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize))
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get("/offer-packages", canManageOffers, async (req, res) => {
   try {
     const { rows } = await query(
@@ -1054,17 +1263,25 @@ router.get("/catalog", canManageOffers, async (req, res) => {
     const [{ rows: packages }, { rows: discounts }, { rows: offers }] = await Promise.all([
       query(
       `SELECT p.id, p.package_code, p.package_name, p.description, p.price, p.active,
-           COUNT(DISTINCT pdl.discount_id)::int AS discount_count,
-           COUNT(DISTINCT lo.location_key)::int AS location_count
+           p.zone_categories, p.company_names, p.internet_type, p.building_mode,
+           COALESCE((SELECT ARRAY_AGG(lp.location_id ORDER BY lp.location_id)
+                       FROM location_packages lp WHERE lp.package_id = p.id AND p.building_mode = 'selected'), '{}'::uuid[]) AS location_ids,
+           COALESCE((SELECT JSONB_AGG(JSONB_BUILD_OBJECT('id', l.id, 'building', l.building, 'zone_name', l.zone_name, 'location_category', l.package))
+                       FROM location_packages lp JOIN locations l ON l.id = lp.location_id
+                      WHERE lp.package_id = p.id AND p.building_mode = 'selected'), '[]'::jsonb) AS locations,
+           CASE WHEN p.building_mode = 'all'
+             THEN (SELECT COUNT(*)::int FROM locations l WHERE l.active = TRUE AND l.package = ANY(p.zone_categories))
+             ELSE (SELECT COUNT(*)::int FROM location_packages lp WHERE lp.package_id = p.id)
+           END AS assigned_building_count,
+           (SELECT COUNT(*)::int FROM package_discount_links pdl WHERE pdl.package_id = p.id) AS discount_count,
+           (SELECT COUNT(DISTINCT lo.location_key)::int FROM location_offers lo WHERE lo.package_id = p.id) AS location_count
          FROM catalog_packages p
-         LEFT JOIN package_discount_links pdl ON pdl.package_id = p.id
-         LEFT JOIN location_offers lo ON lo.package_id = p.id
-         GROUP BY p.id
          ORDER BY p.package_name`
       ),
       query(
         `SELECT d.id, d.discount_code, d.discount_name, d.discount_details,
-           d.valid_from, d.valid_to, d.active,
+           d.valid_from, d.valid_to, d.active, d.zone_type, d.company_name, d.package_id,
+           (SELECT package_name FROM catalog_packages WHERE id = d.package_id) AS package_name,
            COUNT(DISTINCT pdl.package_id)::int AS package_count,
            COUNT(DISTINCT lod.offer_id)::int AS offer_count
          FROM catalog_discounts d
@@ -1075,6 +1292,8 @@ router.get("/catalog", canManageOffers, async (req, res) => {
       ),
       query(
         `SELECT o.id, o.offer_code, o.offer_name, o.description, o.valid_from, o.valid_to, o.active,
+           o.zone_type, o.company_name, o.package_id,
+           (SELECT package_name FROM catalog_packages WHERE id = o.package_id) AS package_name,
            COUNT(DISTINCT lo.id)::int AS feed_count
          FROM catalog_offers o
          LEFT JOIN location_offers lo ON lo.catalog_offer_id = o.id
@@ -1088,12 +1307,72 @@ router.get("/catalog", canManageOffers, async (req, res) => {
   }
 });
 
+router.get("/package-form-options", canManageOffers, async (req, res) => {
+  try {
+    const [{ rows: categories }, { rows: companies }, { rows: internetTypes }] = await Promise.all([
+      query(`SELECT DISTINCT BTRIM(package) AS value FROM locations
+              WHERE active = TRUE AND NULLIF(BTRIM(package), '') IS NOT NULL ORDER BY value`),
+      query(`SELECT DISTINCT BTRIM(company.value) AS value
+               FROM catalog_packages CROSS JOIN LATERAL UNNEST(company_names) AS company(value)
+              WHERE NULLIF(BTRIM(company.value), '') IS NOT NULL ORDER BY value`),
+      query(`SELECT DISTINCT BTRIM(internet_type) AS value FROM catalog_packages
+              WHERE NULLIF(BTRIM(internet_type), '') IS NOT NULL ORDER BY value`)
+    ]);
+    res.json({ categories: categories.map(row => row.value), companies: companies.map(row => row.value), internet_types: internetTypes.map(row => row.value) });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get("/promotion-form-options", canManageOffers, async (req, res) => {
+  try {
+    const [{ rows: zoneTypes }, { rows: companies }, { rows: packages }] = await Promise.all([
+      query(`SELECT DISTINCT BTRIM(package) AS value FROM locations
+              WHERE NULLIF(BTRIM(package), '') IS NOT NULL ORDER BY value`),
+      query(`SELECT DISTINCT BTRIM(company.value) AS value
+               FROM catalog_packages CROSS JOIN LATERAL UNNEST(company_names) AS company(value)
+              WHERE NULLIF(BTRIM(company.value), '') IS NOT NULL ORDER BY value`),
+      query(`SELECT id, package_name, package_code, company_names FROM catalog_packages
+              ORDER BY package_name`)
+    ]);
+    res.json({ zone_types: zoneTypes.map(row => row.value), companies: companies.map(row => row.value), packages });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get("/package-locations", canManageOffers, async (req, res) => {
+  let categories;
+  try {
+    categories = JSON.parse(String(req.query.categories || "[]"));
+    if (!Array.isArray(categories)) throw new Error("Choose one or more location categories");
+    categories = [...new Set(categories.map(value => String(value || "").trim()).filter(Boolean))];
+    if (!categories.length || categories.length > 30) return res.status(400).json({ error: "Choose 1 to 30 location categories first" });
+    const search = String(req.query.q || "").trim();
+    const term = `%${search}%`;
+    const values = [categories, search, term];
+    const where = `WHERE active = TRUE AND package = ANY($1::text[])
+      AND ($2 = '' OR building ILIKE $3 OR zone_name ILIKE $3 OR full_address ILIKE $3)`;
+    const [{ rows: countRows }, { rows }] = await Promise.all([
+      query(`SELECT COUNT(*)::int AS total FROM locations ${where}`, values),
+      query(`SELECT id, building, zone_name, package AS location_category, full_address
+               FROM locations ${where}
+              ORDER BY LOWER(BTRIM(building)), LOWER(BTRIM(COALESCE(zone_name, ''))), id
+              LIMIT 60`, values)
+    ]);
+    res.json({ rows, total: countRows[0].total });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 // Create new location separately (alehda location add karna).
 // Pehle ye location catalog mein save hoti hai; baad mein Link modal se
 // isay package/discount ke sath link karke Location Offer banaya jata hai.
 const locationFieldLimits = [
-  ["building", 255], ["zone_name", 255], ["location_category", 50],
+  ["building", 255], ["area_name", 255], ["zone_name", 255], ["location_category", 50],
   ["ga_id", 100], ["area_type", 100], ["emirate", 100], ["zone_id", 50],
+  ["cid", 100],
   ["full_address", 2000], ["country", 100], ["postal_code", 30],
   ["retail_4_regions", 255], ["retail_16_areas", 255],
   ["residential_units", 100], ["taawun_project_code", 100],
@@ -1104,12 +1383,15 @@ router.post("/locations", canManageOffers, async (req, res) => {
   try {
     const body = req.body || {};
     const text = (value) => String(value ?? "").trim();
+    const combinedType = text(body.location_category || body.zone_type || body.area_type || body.package);
     const location = {
       building: text(body.building),
+      area_name: text(body.area_name),
       zone_name: text(body.zone_name),
-      location_category: text(body.location_category || body.package),
+      location_category: combinedType,
       ga_id: text(body.ga_id),
-      area_type: text(body.area_type),
+      cid: text(body.cid),
+      area_type: combinedType,
       emirate: text(body.emirate),
       zone_id: text(body.zone_id),
       full_address: text(body.full_address || body.address),
@@ -1120,7 +1402,7 @@ router.post("/locations", canManageOffers, async (req, res) => {
       residential_units: text(body.residential_units),
       taawun_project_code: text(body.taawun_project_code),
       taawun_project_name: text(body.taawun_project_name),
-      zone_type: text(body.zone_type),
+      zone_type: combinedType,
       sub_zone: text(body.sub_zone),
       pis_area: text(body.pis_area),
       latitude: body.latitude === "" || body.latitude == null ? null : Number(body.latitude),
@@ -1161,6 +1443,7 @@ router.post("/locations", canManageOffers, async (req, res) => {
     const { rows } = await query(
       `INSERT INTO locations (
          building, zone_name, package, ga_id, area_type, emirate, zone_id,
+         area_name, cid,
          full_address, country, postal_code,
          retail_4_regions, retail_16_areas, residential_units,
          taawun_project_code, taawun_project_name, zone_type, sub_zone, pis_area,
@@ -1169,13 +1452,15 @@ router.post("/locations", canManageOffers, async (req, res) => {
          $1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''),
          NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
          NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''),
-         NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21
+         NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21, $22, $23
        )
        RETURNING id, building, zone_name, package AS location_category, ga_id,
-                 area_type, emirate, zone_id, full_address, country, postal_code, latitude, longitude, active`,
+                 area_name, cid, area_type, emirate, zone_id, zone_type, sub_zone, retail_4_regions,
+                 retail_16_areas, full_address, country, postal_code, latitude, longitude, active`,
       [
         location.building, location.zone_name, location.location_category,
         location.ga_id, location.area_type, location.emirate, location.zone_id,
+        location.area_name, location.cid,
         location.full_address, location.country, location.postal_code,
         location.retail_4_regions, location.retail_16_areas, location.residential_units,
         location.taawun_project_code, location.taawun_project_name, location.zone_type,
@@ -1188,28 +1473,101 @@ router.post("/locations", canManageOffers, async (req, res) => {
   }
 });
 
-// Create package separately (alehda catalog package add karna).
-// Location Offer tab banta hai jab isay kisi location ke sath POST /link se
-// link kiya jaye. Agar is waqt hi location select ho to package us location
-// se location_packages FK link ke sath save hota hai (package available hai).
+function normalizePackageStringList(value, label, maxEntries = 30) {
+  const list = Array.isArray(value) ? value : (String(value || "").trim() ? String(value).split(/[;\n]/) : []);
+  const normalized = [...new Set(list.map(item => String(item || "").trim()).filter(Boolean))];
+  if (normalized.length > maxEntries || normalized.some(item => item.length > 255)) {
+    throw new Error(`${label} has too many values or a value exceeds 255 characters`);
+  }
+  return normalized;
+}
+
+function sanitizePackageDescription(value) {
+  return String(value || "")
+    .slice(0, 20000)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*\/?>/gi, "")
+    .replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (tag, name) => {
+      const allowed = new Set(["p", "br", "strong", "b", "em", "i", "u", "ul", "ol", "li", "h2", "h3", "blockquote"]);
+      if (!allowed.has(name.toLowerCase())) return "";
+      return /^<\//.test(tag) ? `</${name.toLowerCase()}>` : `<${name.toLowerCase()}>`;
+    });
+}
+
+async function syncPackageLocationLinks(client, packageId, categories, buildingMode, requestedLocationIds) {
+  const categoryResult = await client.query(
+    `SELECT DISTINCT BTRIM(package) AS category FROM locations
+      WHERE active = TRUE AND package = ANY($1::text[])`, [categories]
+  );
+  const availableCategories = new Set(categoryResult.rows.map(row => row.category.toLowerCase()));
+  if (categories.some(category => !availableCategories.has(category.toLowerCase()))) {
+    throw new Error("A selected location category is no longer available. Refresh the form and choose again.");
+  }
+
+  let linkedCount = 0;
+  if (buildingMode === "selected") {
+    if (!requestedLocationIds.length || requestedLocationIds.some(id => !uuidPattern.test(id))) {
+      throw new Error("Select at least one valid building from the selected zones.");
+    }
+    const selected = await client.query(
+      `SELECT id FROM locations WHERE active = TRUE AND package = ANY($1::text[]) AND id = ANY($2::uuid[])`,
+      [categories, requestedLocationIds]
+    );
+    if (selected.rows.length !== requestedLocationIds.length) {
+      throw new Error("One or more selected buildings do not belong to the selected zones. Choose the buildings again.");
+    }
+    await client.query("DELETE FROM location_packages WHERE package_id = $1", [packageId]);
+    await client.query(
+      `INSERT INTO location_packages (location_id, package_id)
+       SELECT id, $1 FROM locations WHERE id = ANY($2::uuid[]) ON CONFLICT DO NOTHING`,
+      [packageId, requestedLocationIds]
+    );
+    linkedCount = selected.rows.length;
+  } else if (buildingMode === "all") {
+    const count = await client.query(
+      `SELECT COUNT(*)::int AS total FROM locations WHERE active = TRUE AND package = ANY($1::text[])`, [categories]
+    );
+    linkedCount = count.rows[0].total;
+    if (!linkedCount) throw new Error("There are no active buildings in the selected zones yet.");
+    // All-buildings packages are represented by their category list. Avoid
+    // materializing one join row per building for large location sets.
+  } else {
+    throw new Error("Choose whether the package applies to all buildings or selected buildings.");
+  }
+  return linkedCount;
+}
+
+// Create a catalog package and link it to all or selected buildings in its saved zones.
 router.post("/packages", canManageOffers, async (req, res) => {
+  let client;
   try {
     const body = req.body || {};
     const packageName = String(body.package_name || "").trim();
     const packageCode = String(body.package_code || "").trim();
-    const description = String(body.description || "").trim();
-    const locationId = String(body.location_id || "").trim();
+    const descriptionInput = String(body.description || "");
+    const description = sanitizePackageDescription(descriptionInput);
+    let categories, companies;
+    try {
+      categories = normalizePackageStringList(body.zone_categories, "Location categories");
+      companies = normalizePackageStringList(body.company_names, "Company names", 30);
+    } catch (error) { return res.status(400).json({ error: error.message }); }
+    const internetType = String(body.internet_type || "").trim();
+    const buildingMode = String(body.building_mode || "all").trim();
+    const locationIds = [...new Set((Array.isArray(body.location_ids) ? body.location_ids : []).map(id => String(id || "").trim()).filter(Boolean))];
     if (!packageName) {
       return res.status(400).json({ error: "Package name is required" });
     }
-    if (packageName.length > 255 || packageCode.length > 100 || description.length > 5000) {
+    if (packageName.length > 255 || packageCode.length > 100 || descriptionInput.length > 20000 || internetType.length > 100) {
       return res.status(400).json({ error: "Package name, code or description exceeds its maximum allowed length" });
     }
-    if (locationId && !uuidPattern.test(locationId)) {
-      return res.status(400).json({ error: "Invalid location selected" });
+    if (!categories.length) {
+      return res.status(400).json({ error: "Select at least one location category" });
     }
     let price = null;
-    if (body.price !== undefined && body.price !== "" && body.price !== null) {
+    if (body.price === undefined || body.price === "" || body.price === null) {
+      return res.status(400).json({ error: "Package price is required" });
+    } else {
       price = Number(body.price);
       if (!Number.isFinite(price) || price < 0 || price > 99999999.99) {
         return res.status(400).json({ error: "Price must be between 0 and 99999999.99" });
@@ -1228,37 +1586,25 @@ router.post("/packages", canManageOffers, async (req, res) => {
         error: `This package already exists (${existing[0].package_name}${existing[0].package_code ? ` / ${existing[0].package_code}` : ""}). Select it in Link instead of adding it again.`
       });
     }
-    let client;
     try {
       client = await getClient();
       await client.query("BEGIN");
-      if (locationId) {
-        const locRes = await client.query("SELECT id FROM locations WHERE id = $1", [locationId]);
-        if (!locRes.rows.length) {
-          await client.query("ROLLBACK");
-          return res.status(404).json({ error: "Selected location not found. Add the location first, then link the package with it." });
-        }
-      }
       const { rows } = await client.query(
-        `INSERT INTO catalog_packages (package_code, package_name, description, price, active)
-         VALUES (NULLIF($1, ''), $2, $3, $4, $5)
+        `INSERT INTO catalog_packages
+           (package_code, package_name, description, price, active, zone_categories, company_names, internet_type, building_mode)
+         VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
-        [packageCode, packageName, description, price, body.active !== false]
+        [packageCode, packageName, description, price, body.active !== false, categories, companies, internetType, buildingMode]
       );
-      if (locationId) {
-        await client.query(
-          "INSERT INTO location_packages (location_id, package_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-          [locationId, rows[0].id]
-        );
-      }
+      const linkedCount = await syncPackageLocationLinks(client, rows[0].id, categories, buildingMode, locationIds);
       await client.query("COMMIT");
-      res.status(201).json({ ...rows[0], location_id: locationId || null });
+      res.status(201).json({ ...rows[0], assigned_building_count: linkedCount });
     } catch (error) {
       if (client) await client.query("ROLLBACK");
       if (error.code === "23505") {
         return res.status(409).json({ error: "A package with this code already exists" });
       }
-      res.status(500).json({ error: error.message });
+      res.status(error.code ? 500 : 400).json({ error: error.message });
     } finally {
       if (client) client.release();
     }
@@ -1266,7 +1612,7 @@ router.post("/packages", canManageOffers, async (req, res) => {
     if (error.code === "23505") {
       return res.status(409).json({ error: "A package with this code already exists" });
     }
-    res.status(500).json({ error: error.message });
+    res.status(error.code ? 500 : 400).json({ error: error.message });
   }
 });
 
@@ -1322,15 +1668,42 @@ router.post("/discounts", canManageOffers, async (req, res) => {
   }
 });
 
+async function validatePromotionFields(zoneType, companyName, packageId) {
+  if (zoneType) {
+    const { rows } = await query("SELECT 1 FROM locations WHERE BTRIM(package) = $1 LIMIT 1", [zoneType]);
+    if (!rows.length) throw new Error("Choose a zone type from saved locations.");
+  }
+  if (companyName) {
+    const { rows } = await query(
+      `SELECT 1 FROM catalog_packages CROSS JOIN LATERAL UNNEST(company_names) AS company(value)
+        WHERE BTRIM(company.value) = $1 LIMIT 1`, [companyName]
+    );
+    if (!rows.length) throw new Error("Choose a company name from saved packages.");
+  }
+  if (packageId) {
+    if (!uuidPattern.test(packageId)) throw new Error("Choose a valid package.");
+    const { rows } = await query("SELECT company_names FROM catalog_packages WHERE id = $1", [packageId]);
+    if (!rows.length) throw new Error("Choose a package from the saved packages.");
+    if (companyName && !(rows[0].company_names || []).includes(companyName)) {
+      throw new Error("Choose a package that belongs to the selected company.");
+    }
+  }
+}
+
 router.post("/catalog-offers", canManageOffers, async (req, res) => {
   const body = req.body || {};
   const offerName = String(body.offer_name || "").trim();
   const offerCode = String(body.offer_code || "").trim();
-  const description = String(body.description || "").trim();
+  const description = sanitizePackageDescription(body.description || "");
+  const zoneType = String(body.zone_type || "").trim();
+  const companyName = String(body.company_name || "").trim();
+  const packageId = String(body.package_id || "").trim();
   if (!offerName) return res.status(400).json({ error: "Offer name is required" });
-  if (offerName.length > 255 || offerCode.length > 100 || description.length > 5000) {
+  if (offerName.length > 255 || offerCode.length > 100 || description.length > 20000 || zoneType.length > 255 || companyName.length > 255) {
     return res.status(400).json({ error: "Offer name, code or description exceeds its maximum allowed length" });
   }
+  try { await validatePromotionFields(zoneType, companyName, packageId); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   let validFrom;
   let validTo;
   try {
@@ -1353,9 +1726,9 @@ router.post("/catalog-offers", canManageOffers, async (req, res) => {
     );
     if (existing.length) return res.status(409).json({ error: `This offer already exists (${existing[0].offer_name}).` });
     const { rows } = await query(
-      `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to, active)
-       VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6) RETURNING *`,
-      [offerCode, offerName, description, validFrom, validTo, body.active !== false]
+      `INSERT INTO catalog_offers (offer_code, offer_name, description, valid_from, valid_to, active, zone_type, company_name, package_id)
+       VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid) RETURNING *`,
+      [offerCode, offerName, description, validFrom, validTo, body.active !== false, zoneType, companyName, packageId]
     );
     res.status(201).json(rows[0]);
   } catch (error) {
@@ -1564,24 +1937,39 @@ router.put("/locations/:id", canManageOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid location id" });
   const body = req.body || {};
   const values = {
-    building: String(body.building || "").trim(), zone_name: String(body.zone_name || "").trim(),
-    category: String(body.location_category || "").trim(), ga_id: String(body.ga_id || "").trim(),
-    area_type: String(body.area_type || "").trim(), emirate: String(body.emirate || "").trim(),
-    zone_id: String(body.zone_id || "").trim(), full_address: String(body.full_address || "").trim(),
-    country: String(body.country || "").trim(), postal_code: String(body.postal_code || "").trim()
+    building: String(body.building || "").trim(), area_name: String(body.area_name || "").trim(),
+    zone_name: String(body.zone_name || "").trim(), category: String(body.location_category || body.package || body.zone_type || body.area_type || "").trim(),
+    ga_id: String(body.ga_id || "").trim(), cid: String(body.cid || "").trim(),
+    area_type: String(body.location_category || body.package || body.zone_type || body.area_type || "").trim(), emirate: String(body.emirate || "").trim(),
+    zone_id: String(body.zone_id || "").trim(), zone_type: String(body.location_category || body.package || body.zone_type || body.area_type || "").trim(),
+    sub_zone: String(body.sub_zone || "").trim(), full_address: String(body.full_address || "").trim(),
+    country: String(body.country || "").trim(), postal_code: String(body.postal_code || "").trim(),
+    retail_4_regions: String(body.retail_4_regions || "").trim(), retail_16_areas: String(body.retail_16_areas || "").trim()
   };
   if (!values.building) return res.status(400).json({ error: "Location name is required" });
+  for (const [field, maxLength] of locationFieldLimits) {
+    if (values[field] !== undefined && values[field].length > maxLength) return res.status(400).json({ error: `${field} exceeds ${maxLength} characters` });
+  }
+  const latitude = body.latitude === "" || body.latitude == null ? null : Number(body.latitude);
+  const longitude = body.longitude === "" || body.longitude == null ? null : Number(body.longitude);
+  if ((latitude === null) !== (longitude === null) || (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180))) {
+    return res.status(400).json({ error: "Enter valid latitude and longitude together" });
+  }
   try {
     const { rows } = await query(
-      `UPDATE locations SET building=$1, zone_name=NULLIF($2,''), package=NULLIF($3,''),
-         ga_id=NULLIF($4,''), area_type=NULLIF($5,''), emirate=NULLIF($6,''), zone_id=NULLIF($7,''),
-         full_address=NULLIF($8,''), country=NULLIF($9,''), postal_code=NULLIF($10,''), active=$11
-       WHERE id=$12
+      `UPDATE locations SET building=$1, area_name=NULLIF($2,''), zone_name=NULLIF($3,''), package=NULLIF($4,''),
+         ga_id=NULLIF($5,''), cid=NULLIF($6,''), area_type=NULLIF($7,''), emirate=NULLIF($8,''), zone_id=NULLIF($9,''),
+         zone_type=NULLIF($10,''), sub_zone=NULLIF($11,''), full_address=NULLIF($12,''), country=NULLIF($13,''),
+         postal_code=NULLIF($14,''), retail_4_regions=NULLIF($15,''), retail_16_areas=NULLIF($16,''),
+         latitude=$17, longitude=$18, active=$19
+       WHERE id=$20
        RETURNING id, building, zone_name, package AS location_category, ga_id, area_type,
-         emirate, zone_id, full_address, country, postal_code, active`,
-      [values.building, values.zone_name, values.category, values.ga_id, values.area_type,
-        values.emirate, values.zone_id, values.full_address, values.country, values.postal_code,
-        body.active !== false, req.params.id]
+         area_name, cid, emirate, zone_id, zone_type, sub_zone, full_address, country, postal_code,
+         retail_4_regions, retail_16_areas, latitude, longitude, active`,
+      [values.building, values.area_name, values.zone_name, values.category, values.ga_id, values.cid,
+        values.area_type, values.emirate, values.zone_id, values.zone_type, values.sub_zone, values.full_address,
+        values.country, values.postal_code, values.retail_4_regions, values.retail_16_areas,
+        latitude, longitude, body.active !== false, req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: "Location not found" });
     res.json(rows[0]);
@@ -1595,20 +1983,55 @@ router.put("/packages/:id", canManageOffers, async (req, res) => {
   const body = req.body || {};
   const name = String(body.package_name || "").trim();
   const code = String(body.package_code || "").trim();
-  const description = String(body.description || "").trim();
+  const descriptionInput = String(body.description || "");
+  const description = sanitizePackageDescription(descriptionInput);
+  let categories, companies;
+  try {
+    categories = normalizePackageStringList(body.zone_categories, "Location categories");
+    companies = normalizePackageStringList(body.company_names, "Company names", 30);
+  } catch (error) { return res.status(400).json({ error: error.message }); }
+  const internetType = String(body.internet_type || "").trim();
+  const buildingMode = String(body.building_mode || "all").trim();
+  const locationIds = [...new Set((Array.isArray(body.location_ids) ? body.location_ids : []).map(id => String(id || "").trim()).filter(Boolean))];
   const price = body.price === "" || body.price == null ? null : Number(body.price);
   if (!name) return res.status(400).json({ error: "Package name is required" });
-  if (price !== null && (!Number.isFinite(price) || price < 0 || price > 99999999.99)) return res.status(400).json({ error: "Invalid package price" });
+  if (name.length > 255 || code.length > 100 || descriptionInput.length > 20000 || internetType.length > 100) {
+    return res.status(400).json({ error: "Package name, code, description or internet type exceeds its maximum allowed length" });
+  }
+  if (!categories.length) return res.status(400).json({ error: "Select at least one location category" });
+  if (price === null || !Number.isFinite(price) || price < 0 || price > 99999999.99) return res.status(400).json({ error: "Enter a valid package price" });
+  let client;
   try {
-    const { rows } = await query(
-      `UPDATE catalog_packages SET package_name=$1, package_code=NULLIF($2,''), description=$3,
-         price=$4, active=$5, updated_at=CURRENT_TIMESTAMP WHERE id=$6 RETURNING *`,
-      [name, code, description, price, body.active !== false, req.params.id]
+    client = await getClient();
+    await client.query("BEGIN");
+    const { rows: currentPackage } = await client.query(
+      "SELECT building_mode FROM catalog_packages WHERE id = $1 FOR UPDATE", [req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ error: "Package not found" });
-    res.json(rows[0]);
+    if (!currentPackage.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Package not found" });
+    }
+    if (currentPackage[0].building_mode === "selected" && buildingMode === "all") {
+      await client.query("DELETE FROM location_packages WHERE package_id = $1", [req.params.id]);
+    }
+    const { rows } = await client.query(
+      `UPDATE catalog_packages SET package_name=$1, package_code=NULLIF($2,''), description=$3,
+         price=$4, active=$5, zone_categories=$6, company_names=$7, internet_type=$8,
+         building_mode=$9, updated_at=CURRENT_TIMESTAMP WHERE id=$10 RETURNING *`,
+      [name, code, description, price, body.active !== false, categories, companies, internetType, buildingMode, req.params.id]
+    );
+    if (!rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Package not found" });
+    }
+    const assignedCount = await syncPackageLocationLinks(client, req.params.id, categories, buildingMode, locationIds);
+    await client.query("COMMIT");
+    res.json({ ...rows[0], assigned_building_count: assignedCount });
   } catch (error) {
-    res.status(error.code === "23505" ? 409 : 500).json({ error: error.code === "23505" ? "Package code already exists" : error.message });
+    if (client) await client.query("ROLLBACK");
+    res.status(error.code === "23505" ? 409 : error.code ? 500 : 400).json({ error: error.code === "23505" ? "Package code already exists" : error.message });
+  } finally {
+    if (client) client.release();
   }
 });
 
@@ -1617,8 +2040,13 @@ router.put("/discounts/:id", canManageOffers, async (req, res) => {
   const body = req.body || {};
   const name = String(body.discount_name || "").trim();
   const code = String(body.discount_code || "").trim();
-  const details = String(body.discount_details || "").trim();
-  if (!name || details.length > 255) return res.status(400).json({ error: "Discount name is required and details must be under 255 characters" });
+  const details = sanitizePackageDescription(body.discount_details || "");
+  const zoneType = String(body.zone_type || "").trim();
+  const companyName = String(body.company_name || "").trim();
+  const packageId = String(body.package_id || "").trim();
+  if (!name || details.length > 20000 || zoneType.length > 255 || companyName.length > 255) return res.status(400).json({ error: "Offer name, description, zone type or company name exceeds its allowed length" });
+  try { await validatePromotionFields(zoneType, companyName, packageId); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   let fromDate, toDate;
   try { fromDate = parseDate(body.valid_from, 1, "valid_from"); toDate = parseDate(body.valid_to, 1, "valid_to"); }
   catch (error) { return res.status(400).json({ error: error.message.replace(/^Row 1: /, "") }); }
@@ -1626,8 +2054,9 @@ router.put("/discounts/:id", canManageOffers, async (req, res) => {
   try {
     const { rows } = await query(
       `UPDATE catalog_discounts SET discount_name=$1, discount_code=NULLIF($2,''), discount_details=$3,
-         valid_from=$4, valid_to=$5, active=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$7 RETURNING *`,
-      [name, code, details, fromDate, toDate, body.active !== false, req.params.id]
+         valid_from=$4, valid_to=$5, active=$6, zone_type=$7, company_name=$8,
+         package_id=NULLIF($9,'')::uuid, updated_at=CURRENT_TIMESTAMP WHERE id=$10 RETURNING *`,
+      [name, code, details, fromDate, toDate, body.active !== false, zoneType, companyName, packageId, req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: "Discount not found" });
     res.json(rows[0]);
@@ -1641,8 +2070,14 @@ router.put("/catalog-offers/:id", canManageOffers, async (req, res) => {
   const body = req.body || {};
   const name = String(body.offer_name || "").trim();
   const code = String(body.offer_code || "").trim();
-  const description = String(body.description || "").trim();
+  const description = sanitizePackageDescription(body.description || "");
+  const zoneType = String(body.zone_type || "").trim();
+  const companyName = String(body.company_name || "").trim();
+  const packageId = String(body.package_id || "").trim();
   if (!name) return res.status(400).json({ error: "Offer name is required" });
+  if (description.length > 20000 || zoneType.length > 255 || companyName.length > 255) return res.status(400).json({ error: "Offer description, zone type or company name exceeds its allowed length" });
+  try { await validatePromotionFields(zoneType, companyName, packageId); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   let fromDate, toDate;
   try { fromDate = parseDate(body.valid_from, 1, "valid_from"); toDate = parseDate(body.valid_to, 1, "valid_to"); }
   catch (error) { return res.status(400).json({ error: error.message.replace(/^Row 1: /, "") }); }
@@ -1650,8 +2085,9 @@ router.put("/catalog-offers/:id", canManageOffers, async (req, res) => {
   try {
     const { rows } = await query(
       `UPDATE catalog_offers SET offer_name=$1, offer_code=NULLIF($2,''), description=$3,
-         valid_from=$4, valid_to=$5, active=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$7 RETURNING *`,
-      [name, code, description, fromDate, toDate, body.active !== false, req.params.id]
+         valid_from=$4, valid_to=$5, active=$6, zone_type=$7, company_name=$8,
+         package_id=NULLIF($9,'')::uuid, updated_at=CURRENT_TIMESTAMP WHERE id=$10 RETURNING *`,
+      [name, code, description, fromDate, toDate, body.active !== false, zoneType, companyName, packageId, req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: "Offer not found" });
     res.json(rows[0]);
@@ -1677,6 +2113,45 @@ router.delete("/catalog-offers/:id", canManageOffers, async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+router.post("/packages/bulk-delete", canManageOffers, async (req, res) => {
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(id => String(id || "").trim()).filter(Boolean))];
+  if (!ids.length || ids.length > 500 || ids.some(id => !uuidPattern.test(id))) {
+    return res.status(400).json({ error: "Select between 1 and 500 valid packages" });
+  }
+  let client;
+  try {
+    client = await getClient();
+    await client.query("BEGIN");
+    const { rows: packages } = await client.query(
+      "SELECT id, package_name FROM catalog_packages WHERE id = ANY($1::uuid[]) FOR UPDATE", [ids]
+    );
+    const foundIds = packages.map(row => row.id);
+    const { rows: linked } = await client.query(
+      `SELECT package_id, COUNT(*)::int AS feed_count FROM location_offers
+        WHERE package_id = ANY($1::uuid[]) GROUP BY package_id`, [foundIds]
+    );
+    const linkedCounts = new Map(linked.map(row => [row.package_id, row.feed_count]));
+    const deletableIds = foundIds.filter(id => !linkedCounts.get(id));
+    let deleted = [];
+    if (deletableIds.length) {
+      const result = await client.query(
+        "DELETE FROM catalog_packages WHERE id = ANY($1::uuid[]) RETURNING id", [deletableIds]
+      );
+      deleted = result.rows.map(row => row.id);
+    }
+    const skipped = packages.filter(row => linkedCounts.has(row.id)).map(row => ({
+      id: row.id, package_name: row.package_name, feed_count: linkedCounts.get(row.id)
+    }));
+    await client.query("COMMIT");
+    res.json({ deleted, skipped });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK");
+    res.status(500).json({ error: error.message });
+  } finally {
+    if (client) client.release();
   }
 });
 
@@ -1817,6 +2292,59 @@ router.get("/", async (req, res) => {
 
 // Address-first lookup: match a customer's spoken address to saved coverage
 // locations and return the packages/discounts available for each match.
+router.get("/package-plans", async (req, res) => {
+  const building = String(req.query.building || "").trim();
+  const zoneName = String(req.query.zone_name || "").trim();
+  const category = String(req.query.location_category || "").trim();
+  if (!building) return res.status(400).json({ error: "Choose a saved location first" });
+  try {
+    const { rows } = await query(
+      `WITH promotions AS (
+         SELECT o.id, o.offer_name AS name, o.description AS details, o.package_id,
+                o.valid_from, o.valid_to
+           FROM catalog_offers o WHERE o.active = TRUE
+         UNION ALL
+         SELECT d.id, d.discount_name AS name, d.discount_details AS details, d.package_id,
+                d.valid_from, d.valid_to
+           FROM catalog_discounts d WHERE d.active = TRUE
+       )
+       SELECT DISTINCT ON (l.id, p.id)
+              l.id AS location_id, l.package AS location_category,
+              p.id AS package_id, p.package_name, p.package_code, p.description, p.price,
+              ARRAY_TO_STRING(p.company_names, ', ') AS company_names,
+              COALESCE(promo.promotion_names, '') AS promotion_names,
+              COALESCE(promo.promotion_details, '') AS promotion_details
+         FROM locations l
+         JOIN catalog_packages p ON p.active = TRUE
+          AND ((p.building_mode = 'all' AND l.package = ANY(p.zone_categories))
+            OR (p.building_mode = 'selected' AND EXISTS (
+              SELECT 1 FROM location_packages lp WHERE lp.package_id = p.id AND lp.location_id = l.id
+            )))
+         LEFT JOIN LATERAL (
+           SELECT STRING_AGG(DISTINCT promotion.name, ', ' ORDER BY promotion.name) AS promotion_names,
+                  STRING_AGG(DISTINCT NULLIF(promotion.details, ''), ' | ' ORDER BY NULLIF(promotion.details, ''))
+                    FILTER (WHERE NULLIF(promotion.details, '') IS NOT NULL) AS promotion_details
+             FROM promotions promotion
+            WHERE (promotion.package_id = p.id OR EXISTS (
+                    SELECT 1 FROM package_discount_links pdl
+                     WHERE pdl.discount_id = promotion.id AND pdl.package_id = p.id
+                  ))
+              AND (promotion.valid_from IS NULL OR promotion.valid_from <= CURRENT_DATE)
+              AND (promotion.valid_to IS NULL OR promotion.valid_to >= CURRENT_DATE)
+         ) promo ON TRUE
+        WHERE l.active = TRUE
+          AND LOWER(BTRIM(l.building)) = LOWER(BTRIM($1))
+          AND ($2 = '' OR LOWER(BTRIM(COALESCE(l.zone_name, ''))) = LOWER(BTRIM($2)))
+          AND ($3 = '' OR LOWER(BTRIM(COALESCE(l.package, ''))) = LOWER(BTRIM($3)))
+        ORDER BY l.id, p.id, p.package_name`,
+      [building, zoneName, category]
+    );
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get("/serviceability", async (req, res) => {
   const address = String(req.query.address || "").trim();
   if (address.length < 2) {
@@ -1844,7 +2372,7 @@ router.get("/serviceability", async (req, res) => {
       .sort((a, b) => b.score - a.score)
       .slice(0, 25);
 
-    const locationColumns = "SELECT building, zone_name, package, ga_id, latitude, longitude FROM locations";
+    const locationColumns = "SELECT id, building, zone_name, package, ga_id, latitude, longitude FROM locations";
 
     const { rows: exactRows } = await query(
       `${locationColumns}
@@ -1857,7 +2385,7 @@ router.get("/serviceability", async (req, res) => {
     let scored = scoreCandidates(exactRows);
 
     if (!scored.length) {
-      const addressTokens = locationTokens(address).slice(0, 5);
+      const addressTokens = locationTokens(address).slice(0, 12);
       if (addressTokens.length) {
         const tokenCondition = addressTokens.map((_, index) =>
           `(building ILIKE $${index + 1} OR zone_name ILIKE $${index + 1} OR ga_id ILIKE $${index + 1} OR package ILIKE $${index + 1})`
@@ -1914,10 +2442,12 @@ router.get("/serviceability", async (req, res) => {
           longitude: item.location.longitude,
           matchType: item.buildingScore >= 70 ? "building" : "zone",
           matchScore: item.score,
-          categories: new Map()
+          categories: new Map(),
+          locationIds: new Set()
         });
       }
       const group = groupedMatches.get(groupKey);
+      group.locationIds.add(item.location.id);
       const category = String(item.location.package || "").trim();
       if (category) group.categories.set(normalizedLocationPart(category), category);
       if (item.score > group.matchScore) group.matchScore = item.score;
@@ -1943,8 +2473,49 @@ router.get("/serviceability", async (req, res) => {
       [Array.from(matchKeys)]
     );
 
+    const locationIds = groups.flatMap(group => Array.from(group.locationIds));
+    const { rows: packagePlans } = await query(
+      `WITH promotions AS (
+         SELECT o.id, o.offer_name AS name, o.description AS details, o.package_id,
+                o.valid_from, o.valid_to
+           FROM catalog_offers o WHERE o.active = TRUE
+         UNION ALL
+         SELECT d.id, d.discount_name AS name, d.discount_details AS details, d.package_id,
+                d.valid_from, d.valid_to
+           FROM catalog_discounts d WHERE d.active = TRUE
+       )
+       SELECT DISTINCT ON (l.id, p.id)
+              l.id AS location_id, l.package AS location_category,
+              p.id AS package_id, p.package_name, p.package_code, p.description, p.price,
+              ARRAY_TO_STRING(p.company_names, ', ') AS company_names,
+              COALESCE(promo.promotion_names, '') AS promotion_names,
+              COALESCE(promo.promotion_details, '') AS promotion_details
+         FROM locations l
+         JOIN catalog_packages p ON p.active = TRUE
+          AND ((p.building_mode = 'all' AND l.package = ANY(p.zone_categories))
+            OR (p.building_mode = 'selected' AND EXISTS (
+              SELECT 1 FROM location_packages lp WHERE lp.package_id = p.id AND lp.location_id = l.id
+            )))
+         LEFT JOIN LATERAL (
+           SELECT STRING_AGG(DISTINCT promotion.name, ', ' ORDER BY promotion.name) AS promotion_names,
+                  STRING_AGG(DISTINCT NULLIF(promotion.details, ''), ' | ' ORDER BY NULLIF(promotion.details, ''))
+                    FILTER (WHERE NULLIF(promotion.details, '') IS NOT NULL) AS promotion_details
+             FROM promotions promotion
+            WHERE (promotion.package_id = p.id OR EXISTS (
+                    SELECT 1 FROM package_discount_links pdl
+                     WHERE pdl.discount_id = promotion.id AND pdl.package_id = p.id
+                  ))
+              AND (promotion.valid_from IS NULL OR promotion.valid_from <= CURRENT_DATE)
+              AND (promotion.valid_to IS NULL OR promotion.valid_to >= CURRENT_DATE)
+         ) promo ON TRUE
+        WHERE l.id = ANY($1::uuid[])
+        ORDER BY l.id, p.id`,
+      [locationIds]
+    );
+
     const resultMatches = groups.map(group => {
       const categories = Array.from(group.categories.values());
+      const locationIdSet = group.locationIds;
       const directKeys = new Set([
         makeLocationKey(group.building, group.zone_name, ""),
         ...categories.map(category => makeLocationKey(group.building, group.zone_name, category))
@@ -1964,21 +2535,25 @@ router.get("/serviceability", async (req, res) => {
         matchType: group.matchType,
         matchScore: group.matchScore,
         offers: availableOffers,
+        packages: packagePlans.filter(plan => locationIdSet.has(plan.location_id)),
         offerSource: directOffers.length ? "building" : zoneOffers.length ? "zone" : "none"
       };
     });
 
+    const hasPackages = resultMatches.some(match => match.packages.length > 0);
     const hasOffers = resultMatches.some(match => match.offers.length > 0);
     res.json({
       serviceable: true,
       status: matchType === "building" ? "available" : "zone_available",
       matchType,
-      hasOffers,
-      message: hasOffers
+      hasOffers: hasOffers || hasPackages,
+      message: hasPackages
+        ? "Service and package plans are available for this address."
+        : hasOffers
         ? matchType === "building"
-          ? "Service and packages are available for this address."
-          : "This zone is serviceable. Select the customer's building to confirm the exact package."
-        : "This area is covered, but no packages are configured yet. Please ask a manager or HR to add offers.",
+          ? "Service is available."
+          : "This zone is serviceable. Confirm the customer's building to see its offers."
+        : "This area is covered, but no package plans are assigned to the matched location.",
       matches: resultMatches
     });
   } catch (error) {
@@ -2187,25 +2762,42 @@ router.post("/import-catalog/:entity", canManageOffers, binaryUpload, async (req
         };
         if (entity === "location") return {
           building: pick("building", "building_name", "tower", "community", "location"),
-          zone_name: pick("zone_name", "zone", "area", "area_name"),
-          location_category: pick("location_category", "category", "location_type", "area_type"),
-          full_address: pick("full_address", "complete_address", "address_line", "street_address"),
+          area_name: pick("area_name", "area", "community"),
+          zone_name: pick("zone_name", "zone"),
+          sub_zone: pick("sub_zone", "zone_subname", "zone_sub_name", "subzone", "neighborhood"),
+          zone_type: pick("location_category", "category", "zone_type", "zone_category", "area_type", "location_type"),
+          area_type: pick("location_category", "category", "zone_type", "zone_category", "area_type", "location_type"),
+          location_category: pick("location_category", "category", "zone_type", "zone_category", "area_type", "location_type"),
+          full_address: pick("full_address", "complete_address", "address", "address_line", "street_address"),
           country: pick("country", "country_name"),
           emirate: pick("emirate", "city"),
           postal_code: pick("postal_code", "postcode", "zip", "zip_code"),
           zone_id: pick("zone_id", "zoneid"),
-          ga_id: pick("ga_id", "gaid")
+          ga_id: pick("ga_id", "gaid", "gid"),
+          cid: pick("cid", "customer_id"),
+          retail_4_regions: pick("retail_4_regions", "retail_region", "retail_regions"),
+          retail_16_areas: pick("retail_16_areas", "retail_areas"),
+          latitude: pick("latitude", "lat"), longitude: pick("longitude", "lon", "lng"),
+          active: pick("active", "status")
         };
         if (entity === "package") return {
           packageName: pick("package_name", "package", "plan_name", "name"),
           packageCode: pick("package_code", "code", "sku"),
           description: pick("description", "package_description", "details"),
-          price: fields.price || fields.monthly_price || fields.amount || ""
+          price: fields.price || fields.monthly_price || fields.amount || "",
+          zoneCategories: pick("zone_categories", "location_categories", "location_category", "category", "zone_type"),
+          companyNames: pick("company_names", "companies", "company"),
+          internetType: pick("internet_type", "internet", "connection_type"),
+          buildingMode: pick("building_mode") || "all"
         };
         if (entity === "offer") return {
-          offerName: pick("offer_name", "catalog_offer_name", "name"),
-          offerCode: pick("offer_code", "code"),
-          description: pick("description", "offer_description", "details"),
+          offerName: pick("offer_name", "catalog_offer_name", "discount_name", "promotion_name", "promo_name", "name"),
+          offerCode: pick("offer_code", "discount_code", "promo_code", "code"),
+          description: pick("description", "offer_description", "discount_details", "terms", "details", "discount", "promotion"),
+          zoneType: pick("zone_type", "zone_type_area_type", "location_category", "category"),
+          companyName: pick("company_name", "company"),
+          packageId: pick("package_id"),
+          packageName: pick("package_name", "package"),
           validFrom: pick("valid_from", "start_date"),
           validTo: pick("valid_to", "end_date", "expiry_date")
         };
@@ -2233,9 +2825,17 @@ router.post("/import-catalog/:entity", canManageOffers, binaryUpload, async (req
       const row = records[index];
       if (entity === "location") {
         if (!row.building) throw new Error(`Row ${index + 2}: building is required`);
-        if (row.building.length > 255 || row.zone_name.length > 255 || row.location_category.length > 50 ||
-            row.full_address.length > 2000 || row.country.length > 100 || row.postal_code.length > 30) {
+        const locationTextFields = ["area_name", "zone_name", "sub_zone", "zone_type", "area_type", "location_category", "full_address", "country", "postal_code", "zone_id", "ga_id", "cid", "retail_4_regions", "retail_16_areas"];
+        const fieldLimits = { building: 255, area_name: 255, zone_name: 255, sub_zone: 255, zone_type: 100, area_type: 100, location_category: 50, full_address: 2000, country: 100, postal_code: 30, zone_id: 50, ga_id: 100, cid: 100, retail_4_regions: 255, retail_16_areas: 255 };
+        if (row.building.length > fieldLimits.building || locationTextFields.some(field => row[field].length > fieldLimits[field])) {
           throw new Error(`Row ${index + 2}: a location field exceeds its maximum length`);
+        }
+        const activeText = row.active.trim().toLowerCase();
+        row.active = !["false", "0", "no", "inactive", "draft"].includes(activeText);
+        row.latitude = row.latitude ? Number(row.latitude) : null;
+        row.longitude = row.longitude ? Number(row.longitude) : null;
+        if ((row.latitude === null) !== (row.longitude === null) || (row.latitude !== null && (!Number.isFinite(row.latitude) || row.latitude < -90 || row.latitude > 90 || !Number.isFinite(row.longitude) || row.longitude < -180 || row.longitude > 180))) {
+          throw new Error(`Row ${index + 2}: latitude and longitude must be valid and provided together`);
         }
         const existing = await client.query(
           `SELECT id FROM locations WHERE LOWER(BTRIM(building)) = LOWER($1)
@@ -2245,19 +2845,24 @@ router.post("/import-catalog/:entity", canManageOffers, binaryUpload, async (req
         );
         if (existing.rows.length) {
           await client.query(
-            `UPDATE locations SET full_address = COALESCE(NULLIF($1, ''), full_address),
-               country = COALESCE(NULLIF($2, ''), country), postal_code = COALESCE(NULLIF($3, ''), postal_code),
-               emirate = COALESCE(NULLIF($4, ''), emirate), zone_id = COALESCE(NULLIF($5, ''), zone_id),
-               ga_id = COALESCE(NULLIF($6, ''), ga_id)
-             WHERE id = $7`,
-            [row.full_address, row.country, row.postal_code, row.emirate, row.zone_id, row.ga_id, existing.rows[0].id]
+            `UPDATE locations SET area_name=COALESCE(NULLIF($1,''),area_name), sub_zone=COALESCE(NULLIF($2,''),sub_zone),
+               zone_type=COALESCE(NULLIF($3,''),zone_type), area_type=COALESCE(NULLIF($4,''),area_type),
+               full_address=COALESCE(NULLIF($5,''),full_address), country=COALESCE(NULLIF($6,''),country),
+               postal_code=COALESCE(NULLIF($7,''),postal_code), emirate=COALESCE(NULLIF($8,''),emirate),
+               zone_id=COALESCE(NULLIF($9,''),zone_id), ga_id=COALESCE(NULLIF($10,''),ga_id),
+               cid=COALESCE(NULLIF($11,''),cid), retail_4_regions=COALESCE(NULLIF($12,''),retail_4_regions),
+               retail_16_areas=COALESCE(NULLIF($13,''),retail_16_areas), latitude=COALESCE($14,latitude),
+               longitude=COALESCE($15,longitude), active=$16 WHERE id=$17`,
+            [row.area_name, row.sub_zone, row.zone_type, row.area_type, row.full_address, row.country,
+              row.postal_code, row.emirate, row.zone_id, row.ga_id, row.cid, row.retail_4_regions,
+              row.retail_16_areas, row.latitude, row.longitude, row.active, existing.rows[0].id]
           );
           updated++;
         } else {
           await client.query(
-            `INSERT INTO locations (building, zone_name, package, full_address, country, postal_code, emirate, zone_id, ga_id)
-             VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7, $8, $9)`,
-            [row.building, row.zone_name, row.location_category, row.full_address, row.country, row.postal_code, row.emirate, row.zone_id, row.ga_id]
+            `INSERT INTO locations (building, area_name, zone_name, sub_zone, zone_type, area_type, package, full_address, country, postal_code, emirate, zone_id, ga_id, cid, retail_4_regions, retail_16_areas, latitude, longitude, active)
+             VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),$8,$9,$10,NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),$17,$18,$19)`,
+            [row.building, row.area_name, row.zone_name, row.sub_zone, row.zone_type, row.area_type, row.location_category, row.full_address, row.country, row.postal_code, row.emirate, row.zone_id, row.ga_id, row.cid, row.retail_4_regions, row.retail_16_areas, row.latitude, row.longitude, row.active]
           );
           created++;
         }

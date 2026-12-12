@@ -729,6 +729,59 @@ const migrations = [
     sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
       CREATE INDEX IF NOT EXISTS idx_locations_active ON locations(active);`
   },
+  {
+    id: 49,
+    name: "expand_location_address_and_identity_fields",
+    sql: `ALTER TABLE locations ADD COLUMN IF NOT EXISTS area_name VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE locations ADD COLUMN IF NOT EXISTS cid VARCHAR(100) NOT NULL DEFAULT '';
+      CREATE INDEX IF NOT EXISTS idx_locations_area_name ON locations(LOWER(BTRIM(area_name)));
+      CREATE INDEX IF NOT EXISTS idx_locations_cid ON locations(LOWER(BTRIM(cid)));`
+  },
+  {
+    id: 50,
+    name: "unify_location_zone_and_area_type",
+    sql: `UPDATE locations
+             SET zone_type = COALESCE(NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), ''), ''),
+                 area_type = COALESCE(NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), ''), '');`
+  },
+  {
+    id: 51,
+    name: "unify_location_category_and_type_fields",
+    sql: `UPDATE locations
+             SET package = COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')),
+                 zone_type = COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), '')),
+                 area_type = COALESCE(NULLIF(BTRIM(package), ''), NULLIF(BTRIM(zone_type), ''), NULLIF(BTRIM(area_type), ''));`
+  },
+  {
+    id: 52,
+    name: "expand_package_catalog_fields_and_location_scope",
+    sql: `ALTER TABLE catalog_packages ADD COLUMN IF NOT EXISTS zone_categories TEXT[] NOT NULL DEFAULT '{}';
+      ALTER TABLE catalog_packages ADD COLUMN IF NOT EXISTS company_names TEXT[] NOT NULL DEFAULT '{}';
+      ALTER TABLE catalog_packages ADD COLUMN IF NOT EXISTS internet_type VARCHAR(100) NOT NULL DEFAULT '';
+      ALTER TABLE catalog_packages ADD COLUMN IF NOT EXISTS building_mode VARCHAR(20) NOT NULL DEFAULT 'all';
+      UPDATE catalog_packages p
+         SET zone_categories = COALESCE((
+               SELECT ARRAY_AGG(DISTINCT l.package::text ORDER BY l.package::text)
+                 FROM location_packages lp JOIN locations l ON l.id = lp.location_id
+                WHERE lp.package_id = p.id AND NULLIF(BTRIM(l.package), '') IS NOT NULL
+             ), '{}'::text[]),
+             building_mode = CASE WHEN EXISTS (
+               SELECT 1 FROM location_packages lp WHERE lp.package_id = p.id
+             ) THEN 'selected' ELSE 'all' END;`
+  },
+  {
+    id: 53,
+    name: "add_offer_zone_company_package_fields",
+    sql: `ALTER TABLE catalog_offers ADD COLUMN IF NOT EXISTS zone_type VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE catalog_offers ADD COLUMN IF NOT EXISTS company_name VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE catalog_offers ADD COLUMN IF NOT EXISTS package_id UUID REFERENCES catalog_packages(id) ON DELETE SET NULL;
+      ALTER TABLE catalog_discounts ADD COLUMN IF NOT EXISTS zone_type VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE catalog_discounts ADD COLUMN IF NOT EXISTS company_name VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE catalog_discounts ADD COLUMN IF NOT EXISTS package_id UUID REFERENCES catalog_packages(id) ON DELETE SET NULL;
+      ALTER TABLE catalog_discounts ALTER COLUMN discount_details TYPE TEXT;
+      CREATE INDEX IF NOT EXISTS idx_catalog_offers_package_id ON catalog_offers(package_id);
+      CREATE INDEX IF NOT EXISTS idx_catalog_discounts_package_id ON catalog_discounts(package_id);`
+  },
 ];
 
 async function runMigrations() {

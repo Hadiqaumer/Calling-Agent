@@ -40,7 +40,16 @@ function locationMatchScore(query, candidate) {
 }
 
 function bestLocationMatch(query, row) {
+  const queryWords = locationTokens(query);
+  const candidateWords = new Set([
+    ...locationTokens(row.building), ...locationTokens(row.zone_name),
+    ...locationTokens(row.ga_id), ...locationTokens(row.package),
+    ...locationTokens(row.area_type)
+  ]);
+  const matchedWords = queryWords.filter(word => candidateWords.has(word)).length;
+  const wordScore = matchedWords ? Math.min(80, 35 + matchedWords * 12) : 0;
   return Math.max(
+    wordScore,
     locationMatchScore(query, row.building),
     locationMatchScore(query, row.zone_name),
     locationMatchScore(query, row.ga_id),
@@ -133,16 +142,24 @@ router.get("/search", async (req, res) => {
 
     if (rows.length) return res.json(rows.map(serializeLocation));
 
-    // Spoken/free-text addresses often differ only by punctuation or word
-    // order. Fall back to a normalized token match when ILIKE finds nothing.
+    // If the whole phrase did not match, search every meaningful word across
+    // saved building, zone, category and identifier fields.
+    const tokens = locationTokens(q).slice(0, 12);
+    if (!tokens.length) return res.json([]);
+    const tokenConditions = tokens.map((_, index) => {
+      const parameter = `$${index + 1}`;
+      return `(building ILIKE ${parameter} OR zone_name ILIKE ${parameter} OR ga_id ILIKE ${parameter} OR package ILIKE ${parameter} OR area_type ILIKE ${parameter})`;
+    }).join(" OR ");
     const { rows: candidates } = await query(
       `SELECT id, building, zone_name, ga_id, package, area_type,
               retail_4_regions, retail_16_areas, residential_units,
               latitude, longitude
        FROM locations
        WHERE building IS NOT NULL AND BTRIM(building) <> ''
+         AND (${tokenConditions})
        ORDER BY building
-       LIMIT 2000`
+       LIMIT 10000`,
+      tokens.map(token => `%${token}%`)
     );
     const matches = candidates
       .map(row => ({ row, score: bestLocationMatch(q, row) }))
