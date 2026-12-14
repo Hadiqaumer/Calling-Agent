@@ -74,6 +74,9 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
     return res.status(400).json({ error: "Choose a valid customer interest tag" });
   }
   const normalizedInterestTag = typeof interest_tag === "string" && interest_tag ? interest_tag : null;
+  const normalizedAlreadyPackage = typeof already_package === "string" && already_package.trim()
+    ? already_package.trim().slice(0, 50)
+    : null;
 
   if (email !== undefined && email !== null && typeof email !== "string") {
     return res.status(400).json({ error: "Customer email must be text" });
@@ -117,15 +120,56 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
       const { rows: offerRows } = await query(
         `SELECT id, offer_name, price, discount_details
          FROM location_offers
-         WHERE id = $1 AND location_key = $2 AND active = true
+         WHERE id = $1 AND active = true
            AND (valid_from IS NULL OR valid_from <= CURRENT_DATE)
-           AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)`,
-        [offer_id, locationKey]
+           AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
+           AND (location_key = $2
+             OR (LOWER(BTRIM(building)) = LOWER(BTRIM($3))
+                 AND LOWER(BTRIM(COALESCE(zone_name, ''))) = LOWER(BTRIM(COALESCE($4, '')))))`,
+        [offer_id, locationKey, area, zone_name || ""]
       );
       if (!offerRows.length) {
-        return res.status(400).json({ error: "The selected offer is no longer available for this location" });
+        // Selected option may be a catalog package plan (saved on this
+        // location / zone) instead of a location offer — accept the package
+        // id so the agent form can submit with a popup-selected package.
+        const { rows: pkgRows } = await query(
+          `SELECT p.id, p.package_name AS offer_name, p.price,
+                  COALESCE((
+                    SELECT STRING_AGG(DISTINCT cd.discount_details, ' | ' ORDER BY cd.discount_details)
+                      FROM catalog_discounts cd
+                     WHERE cd.package_id = p.id
+                        OR EXISTS (SELECT 1 FROM package_discount_links pdl WHERE pdl.package_id = p.id AND pdl.discount_id = cd.id)
+                        OR EXISTS (
+                          SELECT 1 FROM location_package_discounts lpd
+                          JOIN locations l2 ON l2.id = lpd.location_id
+                          WHERE lpd.package_id = p.id AND lpd.discount_id = cd.id
+                            AND LOWER(BTRIM(l2.building)) = LOWER(BTRIM($2))
+                            AND LOWER(BTRIM(COALESCE(l2.zone_name, ''))) = LOWER(BTRIM(COALESCE($3, '')))
+                            AND LOWER(BTRIM(COALESCE(l2.package, ''))) = LOWER(BTRIM(COALESCE($4, '')))
+                        )
+                  ), '') AS discount_details
+             FROM catalog_packages p
+            WHERE p.id = $1 AND p.active = TRUE
+              AND (
+                EXISTS (
+                  SELECT 1 FROM location_packages lp
+                  JOIN locations l ON l.id = lp.location_id
+                  WHERE lp.package_id = p.id
+                    AND LOWER(BTRIM(l.building)) = LOWER(BTRIM($2))
+                    AND LOWER(BTRIM(COALESCE(l.zone_name, ''))) = LOWER(BTRIM(COALESCE($3, '')))
+                    AND LOWER(BTRIM(COALESCE(l.package, ''))) = LOWER(BTRIM(COALESCE($4, '')))
+                )
+                OR (p.building_mode = 'all' AND $4 <> '' AND $4 = ANY(p.zone_categories))
+              )`,
+          [offer_id, area, zone_name || "", location_category || ""]
+        );
+        if (!pkgRows.length) {
+          return res.status(400).json({ error: "The selected offer is no longer available for this location" });
+        }
+        selectedOffer = { ...pkgRows[0], id: null };
+      } else {
+        selectedOffer = offerRows[0];
       }
-      selectedOffer = offerRows[0];
     }
 
     // Calculate call duration from lead call_start_at
@@ -217,7 +261,7 @@ router.post("/", requireRole("super_admin", "manager", "team_leader", "agent"), 
        WHERE id = $5`,
       [
         newStatus, assignedTo, normalizedNote, visibleAt, lead_id,
-        area || null, zone_name || "", already_package || null,
+        area || null, zone_name || "", normalizedAlreadyPackage,
         selectedOffer?.offer_name || null, name || null,
         location_category || "", selectedOffer?.id || null,
         selectedOffer

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "setup": "integrated",
+  "languages": [
+    "JavaScript/TypeScript"
+  ],
+  "stacks": [
+    "Node.js",
+    "HTTP API"
+  ],
+  "markers": [
+    "package.json"
+  ],
+  "packageName": "leadguard",
+  "suggestedRun": "npm run dev",
+  "createdAt": "2026-12-14T13:20:54.172Z",
+  "tool": "xgrok"
+}

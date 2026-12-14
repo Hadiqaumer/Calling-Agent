@@ -5,9 +5,9 @@ let activeMapLookup = 0;
 let selectedMapCoordinates = null;
 let mapTilerApiKey = null;
 let availableLocationOffers = [];
+let currentLocationPackagePlans = [];
 let activeLocationOfferKey = null;
 let offerLoadSequence = 0;
-let areaOffersDialogSequence = 0;
 let activeAgentPause = null;
 let agentPauseStateLoaded = false;
 let pauseDialogActive = false;
@@ -19,6 +19,74 @@ let activeQuoteData = null;
 let activeDuplicatePrompt = null;
 let emailDuplicateApprovalRequired = false;
 let emailDuplicateCheckSequence = 0;
+let addressServiceabilitySequence = 0;
+let currentServiceability = null;
+
+let availableScripts = [];
+
+async function loadAgentScripts() {
+  try {
+    const rows = await API.scripts.list({ active: "true" });
+    availableScripts = rows || [];
+  } catch (error) {
+    console.error("Load scripts error:", error);
+  }
+}
+
+function openScriptModal(script) {
+  const modalOverlay = document.getElementById("modalOverlay");
+  const modalTitle = document.getElementById("modalTitle");
+  const modalBody = document.getElementById("modalBody");
+  const modalFooter = document.getElementById("modalFooter");
+  if (!modalOverlay || !modalTitle || !modalBody || !modalFooter) return;
+
+  if (!script) {
+    modalOverlay.style.display = "none";
+    return;
+  }
+
+  modalTitle.textContent = script.title || "Call Script";
+
+  // Script selector dropdown
+  const optionsHtml = availableScripts.length
+    ? availableScripts.map(s =>
+        `<option value="${escapeHtml(s.id)}" ${s.id === script.id ? "selected" : ""}>${escapeHtml(s.title)}</option>`
+      ).join("")
+    : '<option value="">No scripts available</option>';
+
+  modalBody.innerHTML = `
+    <div style="margin-bottom:12px;">
+      <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Select script</label>
+      <select id="modalScriptSelect" style="width:100%;padding:6px 8px;font-size:13px;border:1px solid var(--line);border-radius:6px;background:#fff;">
+        <option value="">Select a script</option>
+        ${optionsHtml}
+      </select>
+    </div>
+    <div style="white-space:pre-wrap;line-height:1.6;padding:16px;background:#f8fafc;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:14px;">
+      ${escapeHtml(script.content || "")}
+    </div>
+  `;
+
+  modalFooter.innerHTML = `<button type="button" class="primary" id="closeScriptModal">Close</button>`;
+
+  modalOverlay.style.display = "flex";
+
+  const select = document.getElementById("modalScriptSelect");
+  if (select) {
+    select.addEventListener("change", () => {
+      const chosen = availableScripts.find(s => s.id === select.value) || null;
+      openScriptModal(chosen || null);
+    }, { once: false });
+  }
+
+  document.getElementById("closeScriptModal")?.addEventListener("click", () => {
+    modalOverlay.style.display = "none";
+  }, { once: true });
+}
+
+function displayScript(script) {
+  openScriptModal(script || null);
+}
 
 const agentPauseReasons = {
   break: "Break",
@@ -38,6 +106,34 @@ function makeAgentLocationOfferKey(area) {
   ]);
 }
 
+function parseAgentCoordinatePair(value) {
+  const coordinateText = String(value || "").trim().replace(/^[\[(]|[\])]$/g, "");
+  const match = coordinateText.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  if (!match) return null;
+  const latitude = Number(match[1]);
+  const longitude = Number(match[2]);
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
+// Normalize a package plan row so it can be used everywhere an offer is used.
+function packagePlanAsOffer(plan) {
+  return {
+    id: `plan:${plan.package_id}`,
+    offer_name: plan.package_name,
+    description: plan.description,
+    price: plan.price,
+    discount_details: plan.promotion_details || plan.promotion_names || "",
+    valid_from: null,
+    valid_to: null,
+    isPackagePlan: true,
+    package_id: plan.package_id,
+    location_category: plan.location_category,
+    company_names: plan.company_names
+  };
+}
+
 function renderSelectedOfferDetails(offer, emptyText = "Select an offer to view its details.") {
   const details = document.getElementById("selectedOfferDetails");
   if (!details) return;
@@ -55,10 +151,59 @@ function renderSelectedOfferDetails(offer, emptyText = "Select an offer to view 
   ].filter(Boolean).join("") || "No extra details for this offer.";
 }
 
+// Selectable options list shown inside the form — sources offers first,
+// falling back to package plans so there is only ONE selectable list (no duplicates).
+// The same plan can arrive from both the building-level and zone-level
+// offers (or from package plans), so identical name+price+discount rows are
+// collapsed to a single entry — agents never see double-double plans.
+function dedupePlanOffers(offers) {
+  const seen = new Set();
+  return (offers || []).filter(offer => {
+    const key = [
+      String(offer.offer_name || "").trim().toLowerCase(),
+      String(offer.price ?? "").trim(),
+      String(offer.discount_details || "").trim().toLowerCase()
+    ].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function getSelectableOffers() {
+  const source = availableLocationOffers.length
+    ? availableLocationOffers
+    : (currentLocationPackagePlans || []).map(packagePlanAsOffer);
+  return dedupePlanOffers(source);
+}
+
+// Company Name field (#alreadyPackageSelect): jab package select ho to us
+// package mein saved company name auto-select ho jaye (option mojood na ho
+// to add kar diya jata hai). DB column already_package VARCHAR(50) hai.
+function syncCompanyFieldFromOffer(offer) {
+  const select = document.querySelector("#alreadyPackageSelect");
+  if (!select || !offer) return;
+  const companies = Array.isArray(offer.company_names)
+    ? offer.company_names
+    : String(offer.company_names || "").split(",").map(value => value.trim()).filter(Boolean);
+  const company = (companies.find(value => String(value || "").trim()) || "").trim();
+  if (!company) return;
+  const existing = [...select.options].find(option => option.value.toLowerCase() === company.toLowerCase());
+  if (existing) {
+    select.value = existing.value;
+    return;
+  }
+  const option = document.createElement("option");
+  option.value = company.slice(0, 50);
+  option.textContent = company;
+  select.appendChild(option);
+  select.value = option.value;
+}
+
 function renderLocationOfferSelection(selectedOfferId) {
   const select = document.getElementById("packageNameSelect");
   if (!select) return;
-  if (!availableLocationOffers.length) {
+  if (!getSelectableOffers().length) {
     const quoteButton = document.getElementById("buildOfferQuoteBtn");
     if (quoteButton) quoteButton.disabled = true;
     select.innerHTML = '<option value="">No offers available for this location</option>';
@@ -67,32 +212,37 @@ function renderLocationOfferSelection(selectedOfferId) {
     renderAvailableOffersList(null);
     return;
   }
-  const selectedOffer = availableLocationOffers.find(offer => offer.id === selectedOfferId);
+  const selectableOffers = getSelectableOffers();
+  const selectedOffer = selectableOffers.find(offer => offer.id === selectedOfferId);
   const quoteButton = document.getElementById("buildOfferQuoteBtn");
   if (quoteButton) quoteButton.disabled = !currentLead || !selectedOffer;
-  select.innerHTML = selectedOffer
-    ? `<option value="${escapeHtml(selectedOffer.id)}">${escapeHtml(selectedOffer.offer_name)}</option>`
-    : '<option value="">Choose a plan from the area popup</option>';
-  select.disabled = true;
+  select.disabled = false;
+  select.innerHTML = [
+    '<option value="">— Select a package —</option>',
+    ...selectableOffers.map(offer =>
+      `<option value="${escapeHtml(offer.id)}">${escapeHtml(offer.offer_name)}${offer.price !== null && offer.price !== "" ? ` — ${escapeHtml(offer.price)}` : ""}</option>`)
+  ].join("");
   select.value = selectedOffer?.id || "";
-  renderSelectedOfferDetails(selectedOffer, "Confirm an area on the map to view its plans.");
+  renderSelectedOfferDetails(selectedOffer, selectedOffer ? null : "All packages are listed below — select one to continue, or leave it unselected.");
   renderAvailableOffersList(selectedOffer);
+  if (selectedOffer) syncCompanyFieldFromOffer(selectedOffer);
 }
 
 function renderAvailableOffersList(selectedOffer) {
   const container = document.getElementById("locationOffersList");
   if (!container) return;
-  if (!availableLocationOffers.length) {
+  const selectableOffers = getSelectableOffers();
+  if (!selectableOffers.length) {
     container.innerHTML = "";
     return;
   }
   container.innerHTML = `
     <div class="serviceability-offers-header">
       <strong>Available packages & discounts</strong>
-      <span>${availableLocationOffers.length} plan${availableLocationOffers.length === 1 ? "" : "s"}</span>
+      <span>${selectableOffers.length} plan${selectableOffers.length === 1 ? "" : "s"}</span>
     </div>
     <div class="serviceability-offer-list">
-      ${availableLocationOffers.map(offer => `
+      ${selectableOffers.map(offer => `
         <button type="button" class="serviceability-offer-card ${selectedOffer?.id === offer.id ? "selected" : ""}"
                 data-offer-id="${escapeHtml(offer.id)}">
           <strong>${escapeHtml(offer.offer_name)}</strong>
@@ -108,34 +258,10 @@ function renderAvailableOffersList(selectedOffer) {
 }
 
 function renderLocationPackages(packages) {
-  const container = document.getElementById("locationPackagesList");
-  if (!container) return;
-  if (!packages) {
-    container.innerHTML = "";
-    return;
-  }
-  if (!packages.length) {
-    container.innerHTML = '<p class="result-text">No package plans are assigned to this saved location.</p>';
-    return;
-  }
-  container.innerHTML = `
-    <div class="serviceability-offers-header"><strong>Available package plans</strong><span>${packages.length} plan${packages.length === 1 ? "" : "s"}</span></div>
-    <div class="serviceability-package-grid">${packages.map(plan => {
-      const description = String(plan.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      const promotionDetails = String(plan.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      return `<article class="serviceability-package-card">
-        <div class="serviceability-package-promotion">${escapeHtml(plan.promotion_names || "No offer or discount")}</div>
-        <div class="serviceability-package-content">
-          <strong>${escapeHtml(plan.package_name)}</strong>
-          ${plan.price !== null && plan.price !== "" ? `<span class="serviceability-package-price">${escapeHtml(plan.price)}</span>` : ""}
-          ${plan.package_code ? `<small>Package code: ${escapeHtml(plan.package_code)}</small>` : ""}
-          <small>Zone Type / Area Type / Category: ${escapeHtml(plan.location_category || "Not set")}</small>
-          ${plan.company_names ? `<small>Company: ${escapeHtml(plan.company_names)}</small>` : ""}
-          ${description ? `<p>${escapeHtml(description)}</p>` : ""}
-          ${promotionDetails ? `<p class="discount">${escapeHtml(promotionDetails)}</p>` : ""}
-        </div>
-      </article>`;
-    }).join("")}</div>`;
+  // Package plans are stored for the selectable dropdown/cards. The separate
+  // read-only grid is no longer rendered in the form to avoid duplicate lists.
+  if (Array.isArray(packages)) currentLocationPackagePlans = packages;
+  else if (packages === null || packages === undefined) currentLocationPackagePlans = [];
 }
 
 function renderServiceabilityStatus(message, type = "info") {
@@ -263,11 +389,26 @@ async function loadLocationOffers(area, selectedOfferId) {
   renderSelectedOfferDetails(null);
   const requestId = ++offerLoadSequence;
   try {
-    const offers = await API.offers.byLocation(building, zoneName, category);
+    const [offersResult, plansResult] = await Promise.allSettled([
+      API.offers.byLocation(building, zoneName, category),
+      API.offers.packagePlansByLocation(building, zoneName, category)
+    ]);
     if (requestId !== offerLoadSequence || key !== activeLocationOfferKey) return;
-    availableLocationOffers = offers;
+    availableLocationOffers = offersResult.status === "fulfilled" ? offersResult.value : [];
+    currentLocationPackagePlans = plansResult.status === "fulfilled" ? plansResult.value : [];
+    // Offer ke sath usi package ki company jod dein taake popup/form mein
+    // package select hote hi Company Name field khud fetch ho jaye. Offer
+    // mein package link na ho to plan se package_id / naam match karte hain.
+    const plansAsOffers = (currentLocationPackagePlans || []).map(packagePlanAsOffer);
+    availableLocationOffers = availableLocationOffers.map(offer => {
+      if (offer.company_names && String(offer.company_names).trim()) return offer;
+      const plan = plansAsOffers.find(plan =>
+        (offer.package_id && plan.package_id === offer.package_id)
+        || String(plan.offer_name || "").trim().toLowerCase() === String(offer.offer_name || "").trim().toLowerCase());
+      return plan?.company_names ? { ...offer, company_names: plan.company_names } : offer;
+    });
     renderLocationOfferSelection(selectedOfferId || "");
-    return offers;
+    return availableLocationOffers;
   } catch (error) {
     if (requestId !== offerLoadSequence || key !== activeLocationOfferKey) return;
     select.innerHTML = '<option value="">Could not load offers</option>';
@@ -278,141 +419,54 @@ async function loadLocationOffers(area, selectedOfferId) {
   }
 }
 
+// Location select/add hone par saved packages ka popup — user yahan se
+// package select kare to wo form mein selected ho jata hai (dropdown +
+// cards + Company Name field usi waqt sync ho jate hain). List
+// getSelectableOffers se aati hai taake identical plans duplicate na hon.
 async function showAreaOffersPopup(area) {
-  const building = String(area.building || "").trim();
-  const zoneName = String(area.zone_name || "").trim();
-  const category = String(area.location_category || area.package || "").trim();
+  const building = String(area?.building || "").trim();
+  const zoneName = String(area?.zone_name || "").trim();
+  const category = String(area?.location_category || area?.package || "").trim();
+  if (!building) return;
   const key = makeAgentLocationOfferKey({ building, zone_name: zoneName, location_category: category });
-  const requestId = ++areaOffersDialogSequence;
-  offerLoadSequence++;
+  await loadLocationOffers(area);
+  if (key !== activeLocationOfferKey) return;
+  const offers = getSelectableOffers();
   const label = [building, zoneName].filter(Boolean).join(" — ");
-  const dialogTitle = `Plans for ${label}`;
-  const isCurrentDialog = () => requestId === areaOffersDialogSequence
-    && document.querySelector("#modalOverlay").style.display === "grid"
-    && document.querySelector("#modalTitle").textContent === dialogTitle;
-  openModal(dialogTitle, '<p class="result-text">Loading plans for this area...</p>', '<button type="button" data-action="closeAreaPlans">Close</button>');
-
-  try {
-    const offers = await API.offers.byLocation(building, zoneName, category);
-    if (!isCurrentDialog()) return;
-    availableLocationOffers = offers;
-    activeLocationOfferKey = key;
-    const selectedOfferId = offers.some(offer => offer.id === currentLead?.offer_id)
-      ? currentLead.offer_id
-      : "";
-    renderLocationOfferSelection(selectedOfferId);
-
-    if (!offers.length) {
-      document.querySelector("#modalBody").innerHTML =
-        '<p class="result-text">No plans are configured for this area yet. Please ask a manager or HR to add them.</p>';
-      document.querySelector("#modalFooter").innerHTML =
-        '<button type="button" data-action="closeAreaPlans">Close</button>';
-      return;
-    }
-
-    document.querySelector("#modalBody").innerHTML = offers.map((offer, index) => `
+  const currentValue = document.getElementById("packageNameSelect")?.value || "";
+  const selectedId = offers.some(offer => offer.id === currentValue) ? currentValue
+    : offers.some(offer => offer.id === currentLead?.offer_id) ? currentLead.offer_id : "";
+  const stripTags = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const body = offers.length ? `<h4>Select a package</h4>` + offers.map(offer => `
       <label class="area-offer-choice">
-        <input type="radio" name="areaOfferChoice" value="${escapeHtml(offer.id)}" ${offer.id === selectedOfferId ? "checked" : ""}>
-        <span>
-          <strong>${escapeHtml(offer.offer_name)}</strong>
-          ${offer.description ? `<span class="area-offer-description">${escapeHtml(offer.description)}</span>` : ""}
-          ${offer.discount_details ? `<span><strong>Discount:</strong> ${escapeHtml(offer.discount_details)}</span>` : ""}
-          ${offer.price !== null && offer.price !== "" ? `<span><strong>Price:</strong> ${escapeHtml(offer.price)}</span>` : ""}
-          ${offer.valid_from || offer.valid_to
-            ? `<span><strong>Validity:</strong> ${escapeHtml([offer.valid_from, offer.valid_to].filter(Boolean).join(" to "))}</span>`
-            : ""}
-        </span>
-      </label>
-    `).join("");
-    document.querySelector("#modalFooter").innerHTML = `
-      <button type="button" data-action="closeAreaPlans">Cancel</button>
-      <button type="button" class="primary" data-action="selectAreaPlan">Use selected plan</button>
-    `;
-  } catch (error) {
-    if (!isCurrentDialog()) return;
-    activeLocationOfferKey = key;
-    availableLocationOffers = [];
-    const select = document.getElementById("packageNameSelect");
-    if (select) {
-      select.innerHTML = '<option value="">Plans could not be loaded</option>';
-      select.disabled = true;
-    }
-    renderSelectedOfferDetails(null, `Plans could not be loaded: ${error.message}`);
-    document.querySelector("#modalBody").innerHTML =
-      `<p class="error-text">Could not load plans for this area: ${escapeHtml(error.message)}</p>`;
-    document.querySelector("#modalFooter").innerHTML =
-      '<button type="button" data-action="closeAreaPlans">Close</button>';
-    toast(`Location offers could not be loaded: ${error.message}`, "error");
-  }
-}
-
-async function showAreaOffersPopup(area) {
-  const building = String(area.building || "").trim();
-  const zoneName = String(area.zone_name || "").trim();
-  const category = String(area.location_category || area.package || "").trim();
-  const key = makeAgentLocationOfferKey({ building, zone_name: zoneName, location_category: category });
-  const requestId = ++areaOffersDialogSequence;
-  offerLoadSequence++;
-  const label = [building, zoneName].filter(Boolean).join(" · ");
-  const dialogTitle = `Package plans for ${label}`;
-  const isCurrentDialog = () => requestId === areaOffersDialogSequence
-    && document.querySelector("#modalOverlay").style.display === "grid"
-    && document.querySelector("#modalTitle").textContent === dialogTitle;
-  openModal(dialogTitle, '<p class="result-text">Loading package plans...</p>', '<button type="button" data-action="closeAreaPlans">Close</button>');
-
-  try {
-    const [offersResult, packagesResult] = await Promise.allSettled([
-      API.offers.byLocation(building, zoneName, category),
-      API.offers.packagePlansByLocation(building, zoneName, category)
-    ]);
-    if (!isCurrentDialog()) return;
-    if (packagesResult.status === "rejected") throw packagesResult.reason;
-    const offers = offersResult.status === "fulfilled" ? offersResult.value : [];
-    const packages = packagesResult.value;
-    availableLocationOffers = offers;
-    renderLocationPackages(packages);
-    activeLocationOfferKey = key;
-    const selectedOfferId = offers.some(offer => offer.id === currentLead?.offer_id) ? currentLead.offer_id : "";
-    renderLocationOfferSelection(selectedOfferId);
-
-    const packageCards = packages.map(plan => {
-      const description = String(plan.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      const promotionDetails = String(plan.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      return `<article class="serviceability-package-card">
-        <div class="serviceability-package-promotion">${escapeHtml(plan.promotion_names || "No offer or discount")}</div>
-        <div class="serviceability-package-content"><strong>${escapeHtml(plan.package_name)}</strong>
-          ${plan.price !== null && plan.price !== "" ? `<span class="serviceability-package-price">${escapeHtml(plan.price)}</span>` : ""}
-          ${plan.package_code ? `<small>Package code: ${escapeHtml(plan.package_code)}</small>` : ""}
-          <small>Zone Type / Area Type / Category: ${escapeHtml(plan.location_category || "Not set")}</small>
-          ${plan.company_names ? `<small>Company: ${escapeHtml(plan.company_names)}</small>` : ""}
-          ${description ? `<p>${escapeHtml(description)}</p>` : ""}
-          ${promotionDetails ? `<p class="discount">${escapeHtml(promotionDetails)}</p>` : ""}
-        </div>
-      </article>`;
-    }).join("");
-    const offerChoices = offers.map(offer => `
-      <label class="area-offer-choice">
-        <input type="radio" name="areaOfferChoice" value="${escapeHtml(offer.id)}" ${offer.id === selectedOfferId ? "checked" : ""}>
+        <input type="radio" name="areaOfferChoice" value="${escapeHtml(offer.id)}" ${offer.id === selectedId ? "checked" : ""}>
         <span><strong>${escapeHtml(offer.offer_name)}</strong>
-          ${offer.description ? `<span class="area-offer-description">${escapeHtml(offer.description)}</span>` : ""}
+          ${stripTags(offer.description) ? `<span class="area-offer-description">${escapeHtml(stripTags(offer.description))}</span>` : ""}
+          ${offer.company_names ? `<span><strong>Company:</strong> ${escapeHtml(Array.isArray(offer.company_names) ? offer.company_names.join(", ") : offer.company_names)}</span>` : ""}
           ${offer.discount_details ? `<span><strong>Discount:</strong> ${escapeHtml(offer.discount_details)}</span>` : ""}
           ${offer.price !== null && offer.price !== "" ? `<span><strong>Price:</strong> ${escapeHtml(offer.price)}</span>` : ""}
           ${offer.valid_from || offer.valid_to ? `<span><strong>Validity:</strong> ${escapeHtml([offer.valid_from, offer.valid_to].filter(Boolean).join(" to "))}</span>` : ""}
         </span>
-      </label>`).join("");
-    const body = document.querySelector("#modalBody");
-    const footer = document.querySelector("#modalFooter");
-    body.innerHTML = `${packages.length ? `<h4>Available package plans</h4><div class="serviceability-package-grid">${packageCards}</div>` : '<p class="result-text">No package plans are assigned to this saved location.</p>'}
-      ${offers.length ? `<h4>Location-specific quote offers</h4>${offerChoices}` : ""}`;
-    footer.innerHTML = offers.length
-      ? '<button type="button" data-action="closeAreaPlans">Close</button><button type="button" class="primary" data-action="selectAreaPlan">Use selected quote offer</button>'
-      : '<button type="button" data-action="closeAreaPlans">Close</button>';
-  } catch (error) {
-    if (!isCurrentDialog()) return;
-    renderLocationPackages(null);
-    document.querySelector("#modalBody").innerHTML = `<p class="error-text">Could not load package plans: ${escapeHtml(error.message)}</p>`;
-    document.querySelector("#modalFooter").innerHTML = '<button type="button" data-action="closeAreaPlans">Close</button>';
-    toast(`Package plans could not be loaded: ${error.message}`, "error");
+      </label>`).join("")
+    : '<p class="result-text">No package plans are assigned to this saved location.</p>';
+  openModal(
+    `Package plans for ${label}`,
+    body,
+    offers.length
+      ? '<button type="button" data-action="closeAreaPlans">Close</button><button type="button" class="primary" data-action="selectAreaPlan">Use selected plan</button>'
+      : '<button type="button" data-action="closeAreaPlans">Close</button>'
+  );
+  // Radio select hote hi company usi package se fetch karke Company Name
+  // field mein bhar dein — "Use selected plan" par bhi ye sync hota hai.
+  const modalBody = document.querySelector("#modalBody");
+  if (modalBody && !modalBody.dataset.popupCompanyBound) {
+    modalBody.dataset.popupCompanyBound = "true";
+    modalBody.addEventListener("change", event => {
+      const radio = event.target.closest('input[name="areaOfferChoice"]');
+      if (!radio) return;
+      const offer = getSelectableOffers().find(item => item.id === radio.value);
+      if (offer) syncCompanyFieldFromOffer(offer);
+    });
   }
 }
 
@@ -423,7 +477,7 @@ registerModalAction("selectAreaPlan", () => {
     toast("Choose a plan first", "warning");
     return;
   }
-  const offer = availableLocationOffers.find(item => item.id === selected.value);
+  const offer = getSelectableOffers().find(item => item.id === selected.value);
   if (!offer) {
     toast("The selected plan is no longer available", "error");
     return;
@@ -445,6 +499,7 @@ function renderQuoteDetails(quote) {
       ${quote.email ? `<p><strong>Email:</strong> ${escapeHtml(quote.email)}</p>` : ""}
       <p><strong>Location:</strong> ${escapeHtml([quote.area, quote.zoneName].filter(Boolean).join(" — "))}</p>
       <p><strong>Price:</strong> ${escapeHtml(price)}</p>
+      ${quote.offer.company_names ? `<p><strong>Company:</strong> ${escapeHtml(quote.offer.company_names)}</p>` : ""}
       <p><strong>Discount:</strong> ${escapeHtml(quote.offer.discount_details || "No discount listed")}</p>
       <p><strong>Validity:</strong> ${escapeHtml([quote.offer.valid_from, quote.offer.valid_to].filter(Boolean).join(" to ") || "As available")}</p>
       ${quote.offer.description ? `<p>${escapeHtml(quote.offer.description)}</p>` : ""}
@@ -456,7 +511,8 @@ function renderQuoteDetails(quote) {
 function openOfferQuote() {
   if (!currentLead) return;
   const offerId = document.querySelector("#packageNameSelect")?.value;
-  const offer = availableLocationOffers.find(item => item.id === offerId);
+  const offer = availableLocationOffers.find(item => item.id === offerId)
+    || (currentLocationPackagePlans || []).map(packagePlanAsOffer).find(item => item.id === offerId);
   if (!offer) {
     toast("Select an available package before building a quote", "warning");
     return;
@@ -663,6 +719,7 @@ function applySelectedArea(area, loadOffers = true) {
   } else {
     activeLocationOfferKey = null;
     availableLocationOffers = [];
+    renderLocationPackages(null);
     const select = document.getElementById("packageNameSelect");
     if (select) {
       select.innerHTML = '<option value="">Loading plans for this area...</option>';
@@ -729,7 +786,7 @@ async function setupAgentMap() {
       setAgentMapMarker(nearest.latitude, nearest.longitude, label);
       const distance = Math.round(Number(nearest.distance_m));
       setAgentMapStatus(`Nearest saved area: ${label}${Number.isFinite(distance) ? ` (${distance} m)` : ""}. Area filled.`);
-      await showAreaOffersPopup(nearest);
+            await showAreaOffersPopup(nearest);
     } catch (error) {
       if (lookupId !== activeMapLookup) return;
       setAgentMapStatus(`Could not find a nearby area: ${error.message}`);
@@ -762,6 +819,25 @@ async function showLeadAreaOnMap() {
   }
 
   clearAreaSearchMarkers();
+  const pastedCoordinates = parseAgentCoordinatePair(areaName);
+  if (pastedCoordinates) {
+    setAgentMapMarker(pastedCoordinates.latitude, pastedCoordinates.longitude, "Searched coordinates");
+    agentMap.setView([pastedCoordinates.latitude, pastedCoordinates.longitude], Math.max(agentMap.getZoom(), 14));
+    setAgentMapStatus("Searching saved areas near these coordinates...");
+    try {
+      const nearbyAreas = await API.areas.nearby(pastedCoordinates.latitude, pastedCoordinates.longitude);
+      if (nearbyAreas.length) {
+        applySelectedArea(nearbyAreas[0], false);
+        await showAreaOffersPopup(nearbyAreas[0]);
+        setAgentMapStatus(`Nearest saved area: ${[nearbyAreas[0].building, nearbyAreas[0].zone_name].filter(Boolean).join(" — ")}. Packages loaded.`);
+      } else {
+        setAgentMapStatus("No saved area within 5 km of these coordinates.");
+      }
+    } catch (error) {
+      setAgentMapStatus(`Could not load nearby areas: ${error.message}`);
+    }
+    return;
+  }
   const directCoordinates = setAgentMapMarker(
     zoneSelect.dataset.latitude,
     zoneSelect.dataset.longitude,
@@ -1427,7 +1503,8 @@ async function submitStatus() {
   const locationCategory = zoneSelect.dataset.locationCategory || "";
   const alreadyPackage = document.querySelector("#alreadyPackageSelect").value;
   const selectedOfferId = document.querySelector("#packageNameSelect")?.value || "";
-  const selectedOffer = availableLocationOffers.find(offer => offer.id === selectedOfferId);
+  const selectedOffer = availableLocationOffers.find(offer => offer.id === selectedOfferId)
+    || (currentLocationPackagePlans || []).map(packagePlanAsOffer).find(offer => offer.id === selectedOfferId);
   const interestTag = document.querySelector("#interestTagSelect")?.value || "";
 
   if (email && (
@@ -1465,7 +1542,7 @@ async function submitStatus() {
       zone_name: zoneName,
       location_category: locationCategory,
       already_package: alreadyPackage,
-      offer_id: selectedOffer?.id || null,
+      offer_id: selectedOffer?.package_id || selectedOffer?.id || null,
       interest_tag: interestTag
     });
     stopCallTimer();
@@ -1654,6 +1731,34 @@ function setupAreaSearch() {
 
     debounceTimer = setTimeout(async () => {
       try {
+        const coordinates = parseAgentCoordinatePair(q);
+        if (coordinates) {
+          addressServiceabilitySequence++;
+          currentServiceability = null;
+          renderServiceabilityStatus("Searching saved locations near these coordinates...");
+          renderServiceabilityMatches([]);
+          clearAreaSearchMarkers();
+          setAgentMapMarker(coordinates.latitude, coordinates.longitude, "Searched coordinates");
+          agentMap?.setView([coordinates.latitude, coordinates.longitude], Math.max(agentMap.getZoom(), 14));
+          const nearbyAreas = await API.areas.nearby(coordinates.latitude, coordinates.longitude);
+          if (requestId !== searchRequestId) return;
+          const savedMatches = nearbyAreas.map(area => ({ ...area, source: "saved" }));
+          filterMapToAreaResults(savedMatches, q);
+          renderSearchResults(savedMatches);
+          setAgentMapStatus(savedMatches.length
+            ? `${savedMatches.length} saved location${savedMatches.length === 1 ? "" : "s"} found near these coordinates.`
+            : "No saved location found within 5 km of these coordinates.");
+          if (savedMatches.length) {
+            const nearest = savedMatches[0];
+            applySelectedArea(nearest, false);
+      await showAreaOffersPopup(nearest);
+            renderLocationPackages(nearest.packages || []);
+            setAgentMapStatus(`Nearest saved location to these coordinates: ${[nearest.building, nearest.zone_name].filter(Boolean).join(" — ")}.`);
+          } else {
+            loadLocationOffers({ building: "" });
+          }
+          return;
+        }
         const addressSearch = q.length >= 3
           ? searchMapTilerAddresses(q)
           : Promise.resolve([]);
@@ -1691,9 +1796,12 @@ function setupAreaSearch() {
   document.getElementById("locationOffersList")?.addEventListener("click", event => {
     const button = event.target.closest("[data-offer-id]");
     if (!button) return;
-    const offer = availableLocationOffers.find(item => item.id === button.dataset.offerId);
+    const offer = availableLocationOffers.find(item => item.id === button.dataset.offerId)
+      || (currentLocationPackagePlans || []).map(packagePlanAsOffer).find(item => item.id === button.dataset.offerId);
     if (!offer) return;
     renderLocationOfferSelection(offer.id);
+    const select = document.getElementById("packageNameSelect");
+    if (select) select.value = offer.id;
     toast(`${offer.offer_name} selected`, "success");
   });
 
@@ -1802,6 +1910,12 @@ window.ViewControllers.agentView = {
   async init() {
     await loadAgentPauseState();
     await setupAgentMap();
+    await loadAgentScripts();
+
+    // Show "Script" button in top-right corner (only on Agent Desk)
+    const showScriptBtn = document.getElementById("showScriptBtn");
+    if (showScriptBtn) showScriptBtn.style.display = "";
+
     document.querySelector("#nextLeadBtn")?.addEventListener("click", loadNextLead);
     document.querySelector("#toggleAgentPauseBtn")?.addEventListener("click", () => {
       if (activeAgentPause) resumeAgentPause();
@@ -1816,7 +1930,10 @@ window.ViewControllers.agentView = {
       if (button) downloadClientDocument(button.dataset.clientDocumentId, button);
     });
     document.querySelector("#packageNameSelect")?.addEventListener("change", event => {
-      renderSelectedOfferDetails(availableLocationOffers.find(offer => offer.id === event.target.value));
+      renderLocationOfferSelection(event.target.value);
+      const offer = availableLocationOffers.find(item => item.id === event.target.value)
+        || (currentLocationPackagePlans || []).map(packagePlanAsOffer).find(item => item.id === event.target.value);
+      if (offer) toast(`${offer.offer_name} selected`, "success");
     });
     document.querySelector("#buildOfferQuoteBtn")?.addEventListener("click", openOfferQuote);
     document.querySelector("#skipCooldownBtn")?.addEventListener("click", () => {
@@ -1826,6 +1943,17 @@ window.ViewControllers.agentView = {
     });
 
     setupAreaSearch();
+
+    document.getElementById("showScriptBtn")?.addEventListener("click", () => {
+      const script = availableScripts.find(s => s.id === (document.getElementById("modalScriptSelect")?.value || "")) || availableScripts[0];
+      displayScript(script || null);
+    });
+
+    document.getElementById("scriptSelect")?.addEventListener("change", () => {
+      const select = document.getElementById("scriptSelect");
+      const script = availableScripts.find(s => s.id === select.value) || null;
+      displayScript(script);
+    });
 
     document.querySelector("#addCustomStatusBtn")?.addEventListener("click", async () => {
       const newStatus = prompt("Enter new custom status:");

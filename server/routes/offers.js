@@ -6,6 +6,9 @@ const { authenticate, requireRole } = require("../middleware/auth");
 const router = express.Router();
 const offerManagers = ["super_admin", "manager", "team_leader", "hr"];
 const canManageOffers = requireRole(...offerManagers);
+// Search agents can browse the catalog (feeds, locations, packages, discounts)
+// read-only. Every write route below still requires canManageOffers.
+const canViewOffers = requireRole(...offerManagers, "agent");
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const importBatchSize = 500;
 const categoryLocationsPageSize = 20;
@@ -862,7 +865,7 @@ async function refreshOfferDiscountText(client, offerIds) {
   );
 }
 
-router.get("/locations-by-category", canManageOffers, async (req, res) => {
+router.get("/locations-by-category", canViewOffers, async (req, res) => {
   const selectedCategory = String(req.query.category || "").trim();
   const requestedPage = String(req.query.page || "1");
   const parsedPage = Number.parseInt(requestedPage, 10);
@@ -1008,7 +1011,7 @@ router.get("/locations", canManageOffers, async (req, res) => {
 
 // Locations Management list: alehda add ki gayi (aur imported) tamam
 // locations ki paged list — har row se seedha Link / Delete kiya ja sakta hai.
-router.get("/location-filter-options", canManageOffers, async (req, res) => {
+router.get("/location-filter-options", canViewOffers, async (req, res) => {
   try {
     const [{ rows: zones }, { rows: categories }] = await Promise.all([
       query(`SELECT DISTINCT BTRIM(zone_name) AS value FROM locations
@@ -1024,7 +1027,7 @@ router.get("/location-filter-options", canManageOffers, async (req, res) => {
   }
 });
 
-router.get("/all-locations", canManageOffers, async (req, res) => {
+router.get("/all-locations", canViewOffers, async (req, res) => {
   const search = String(req.query.q || "").trim();
   const parsedPage = Number.parseInt(String(req.query.page || "1"), 10);
   const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
@@ -1080,7 +1083,7 @@ router.get("/all-locations", canManageOffers, async (req, res) => {
 // locations jinke paas abhi koi feed nahi bani (has_feed=false, taake unpar
 // seedha "Add Feed" kiya ja sakay). Package/discount lazmi nahi: sirf
 // location+offer name se bani feed bhi yahan show hoti hai.
-router.get("/feeds", canManageOffers, async (req, res) => {
+router.get("/feeds", canViewOffers, async (req, res) => {
   const search = String(req.query.q || "").trim();
   const parsedPage = Number.parseInt(String(req.query.page || "1"), 10);
   const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
@@ -1125,28 +1128,155 @@ router.get("/feeds", canManageOffers, async (req, res) => {
           LEFT JOIN catalog_offers co ON co.id = lo.catalog_offer_id
           ${feedWhere}
       ),
+      pkg_agg AS (
+        SELECT lp.location_id,
+               ARRAY_AGG(DISTINCT cp.id) AS package_ids,
+               ARRAY_AGG(DISTINCT cp.package_name ORDER BY cp.package_name) AS package_names,
+               MIN(cp.price) AS min_price,
+               CASE WHEN COUNT(DISTINCT cp.id) = 1 THEN MIN(cp.package_code) END AS single_code
+          FROM location_packages lp
+          JOIN catalog_packages cp ON cp.id = lp.package_id
+         GROUP BY lp.location_id
+      ),
+      cat_pkg_agg AS (
+        SELECT cat.package AS category,
+               ARRAY_AGG(DISTINCT cp.id) AS package_ids,
+               ARRAY_AGG(DISTINCT cp.package_name ORDER BY cp.package_name) AS package_names,
+               MIN(cp.price) AS min_price,
+               CASE WHEN COUNT(DISTINCT cp.id) = 1 THEN MIN(cp.package_code) END AS single_code
+          FROM (SELECT DISTINCT package FROM locations WHERE package IS NOT NULL) cat
+          JOIN catalog_packages cp
+            ON cp.building_mode = 'all' AND cp.active = TRUE AND cat.package = ANY(cp.zone_categories)
+         GROUP BY cat.package
+      ),
+      disc_agg AS (
+        SELECT lpd.location_id,
+               ARRAY_AGG(DISTINCT cd.id) AS discount_ids,
+               ARRAY_AGG(DISTINCT cd.discount_name ORDER BY cd.discount_name) AS discount_names,
+               ARRAY_AGG(DISTINCT cd.discount_details ORDER BY cd.discount_details)
+                 FILTER (WHERE NULLIF(BTRIM(cd.discount_details), '') IS NOT NULL) AS discount_details,
+               MIN(cd.valid_from) AS valid_from, MAX(cd.valid_to) AS valid_to
+          FROM location_package_discounts lpd
+          JOIN catalog_discounts cd ON cd.id = lpd.discount_id
+         GROUP BY lpd.location_id
+      ),
+      pkg_disc_agg AS MATERIALIZED (
+        SELECT cp.id AS package_id,
+               ARRAY_AGG(DISTINCT cd.id) AS discount_ids,
+               ARRAY_AGG(DISTINCT cd.discount_name ORDER BY cd.discount_name) AS discount_names,
+               ARRAY_AGG(DISTINCT cd.discount_details ORDER BY cd.discount_details)
+                 FILTER (WHERE NULLIF(BTRIM(cd.discount_details), '') IS NOT NULL) AS discount_details,
+               MIN(cd.valid_from) AS valid_from, MAX(cd.valid_to) AS valid_to
+          FROM catalog_packages cp
+          JOIN catalog_discounts cd
+            ON cd.package_id = cp.id
+            OR EXISTS (SELECT 1 FROM package_discount_links pdl WHERE pdl.package_id = cp.id AND pdl.discount_id = cd.id)
+         GROUP BY cp.id
+      ),
+      location_rows AS (
+        SELECT CAST(NULL AS uuid) AS id, l.building, l.zone_name, l.package AS location_category,
+               NULL AS offer_name, NULL AS catalog_offer_name, NULL AS description,
+               CASE WHEN mpkg.pkg_count = 1 THEN mpkg.min_price END AS price,
+               COALESCE(array_to_string(mdisc.discount_details, ' | '), '') AS discount_details,
+               LEAST(da.valid_from, pda.valid_from) AS valid_from,
+               GREATEST(da.valid_to, pda.valid_to) AS valid_to,
+               TRUE AS active, l.id AS location_id, CAST(NULL AS uuid) AS package_id,
+               CAST(NULL AS uuid) AS catalog_offer_id, l.emirate, l.ga_id, l.zone_id, l.area_type,
+               l.full_address, l.country, l.postal_code,
+               CASE WHEN mpkg.pkg_count = 1 THEN mpkg.package_names[1] END AS package_name,
+               CASE WHEN mpkg.pkg_count = 1 THEN mpkg.single_code END AS package_code,
+               COALESCE(array_to_string(mdisc.discount_names, ', '), '') AS discount_names,
+               COALESCE(cardinality(mdisc.discount_ids), 0) AS discount_count,
+               FALSE AS has_feed,
+               CASE WHEN mpkg.pkg_count > 0 THEN array_to_string(mpkg.package_names, ', ') END AS available_packages
+          FROM locations l
+          LEFT JOIN pkg_agg pa ON pa.location_id = l.id
+          LEFT JOIN cat_pkg_agg ca ON ca.category = l.package
+          LEFT JOIN disc_agg da ON da.location_id = l.id
+          LEFT JOIN LATERAL (
+            SELECT arr AS package_ids,
+                   COALESCE(cardinality(arr), 0) AS pkg_count,
+                   names_arr AS package_names,
+                   LEAST(pa.min_price, ca.min_price) AS min_price,
+                   COALESCE(pa.single_code, ca.single_code) AS single_code
+              FROM (
+                SELECT (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                          FROM unnest(COALESCE(pa.package_ids, ARRAY[]::uuid[]) || COALESCE(ca.package_ids, ARRAY[]::uuid[])) AS x) AS arr,
+                       (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                          FROM unnest(COALESCE(pa.package_names, ARRAY[]::text[]) || COALESCE(ca.package_names, ARRAY[]::text[])) AS x) AS names_arr
+              ) s
+          ) mpkg ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM (SELECT unnest(pda2.discount_ids) AS x FROM pkg_disc_agg pda2
+                             WHERE pda2.package_id = ANY(COALESCE(mpkg.package_ids, ARRAY[]::uuid[]))) s) AS discount_ids,
+                   (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM (SELECT unnest(pda2.discount_names) AS x FROM pkg_disc_agg pda2
+                             WHERE pda2.package_id = ANY(COALESCE(mpkg.package_ids, ARRAY[]::uuid[]))) s) AS discount_names,
+                   (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM (SELECT unnest(pda2.discount_details) AS x FROM pkg_disc_agg pda2
+                             WHERE pda2.package_id = ANY(COALESCE(mpkg.package_ids, ARRAY[]::uuid[]))
+                               AND pda2.discount_details IS NOT NULL) s) AS discount_details,
+                   (SELECT MIN(pda2.valid_from) FROM pkg_disc_agg pda2
+                     WHERE pda2.package_id = ANY(COALESCE(mpkg.package_ids, ARRAY[]::uuid[]))) AS valid_from,
+                   (SELECT MAX(pda2.valid_to) FROM pkg_disc_agg pda2
+                     WHERE pda2.package_id = ANY(COALESCE(mpkg.package_ids, ARRAY[]::uuid[]))) AS valid_to
+          ) pda ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM unnest(COALESCE(da.discount_ids, ARRAY[]::uuid[]) || COALESCE(pda.discount_ids, ARRAY[]::uuid[])) AS x) AS discount_ids,
+                   (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM unnest(COALESCE(da.discount_names, ARRAY[]::text[]) || COALESCE(pda.discount_names, ARRAY[]::text[])) AS x) AS discount_names,
+                   (SELECT ARRAY_AGG(DISTINCT x ORDER BY x)
+                      FROM unnest(COALESCE(da.discount_details, ARRAY[]::text[]) || COALESCE(pda.discount_details, ARRAY[]::text[])) AS x) AS discount_details
+          ) mdisc ON TRUE
+         WHERE l.active = TRUE
+           AND ($1 = '' OR l.building ILIKE $2 OR l.zone_name ILIKE $2 OR l.package ILIKE $2
+            OR l.emirate ILIKE $2 OR l.ga_id ILIKE $2 OR l.zone_id ILIKE $2
+            OR l.full_address ILIKE $2 OR l.country ILIKE $2 OR l.postal_code ILIKE $2
+            OR mdisc.discount_names::text ILIKE $2
+            OR array_to_string(COALESCE(pa.package_names, ARRAY[]::text[]), ', ') ILIKE $2
+            OR array_to_string(COALESCE(ca.package_names, ARRAY[]::text[]), ', ') ILIKE $2)
+           AND NOT EXISTS (SELECT 1 FROM location_offers lo4 WHERE lo4.location_id = l.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM location_offers lo5
+              WHERE NULLIF(BTRIM(lo5.building), '') IS NOT NULL
+                AND LOWER(BTRIM(lo5.building)) = LOWER(BTRIM(l.building))
+                AND LOWER(BTRIM(COALESCE(lo5.zone_name, ''))) = LOWER(BTRIM(COALESCE(l.zone_name, '')))
+                AND LOWER(BTRIM(COALESCE(lo5.location_category, ''))) = LOWER(BTRIM(COALESCE(l.package, '')))
+           )
+      ),
       combined AS (
         SELECT * FROM feed_rows
+        UNION ALL SELECT * FROM location_rows
       )`;
-    const { rows: countRows } = await query(
-      `${combined}
-       SELECT COUNT(*)::int AS total,
-              COUNT(*)::int AS feeds_count
-         FROM combined`,
-      [search, term]
-    );
-    const total = countRows[0].total;
     const { rows } = await query(
       `${combined}
-       SELECT * FROM combined
-        ORDER BY building, zone_name, offer_name
-        LIMIT $3 OFFSET $4`,
+       SELECT *, COUNT(*) OVER()::int AS _total_all,
+              COUNT(*) FILTER (WHERE has_feed) OVER()::int AS _feeds_count_all
+         FROM combined
+         ORDER BY has_feed DESC, building, zone_name, offer_name NULLS LAST, package_name NULLS LAST
+         LIMIT $3 OFFSET $4`,
       [search, term, pageSize, (page - 1) * pageSize]
     );
+    let total = rows[0]?._total_all ?? 0;
+    let feedsCount = rows[0]?._feeds_count_all ?? 0;
+    if (!rows.length && page > 1) {
+      const { rows: countRows } = await query(
+        `${combined}
+         SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE has_feed)::int AS feeds_count
+           FROM combined`,
+        [search, term]
+      );
+      total = countRows[0].total;
+      feedsCount = countRows[0].feeds_count;
+    }
+    rows.forEach(row => { delete row._total_all; delete row._feeds_count_all; });
     res.json({
       rows,
       total,
-      feeds_count: countRows[0].feeds_count,
+      feeds_count: feedsCount,
       page,
       pageSize,
       totalPages: Math.max(1, Math.ceil(total / pageSize))
@@ -1234,7 +1364,7 @@ router.get("/auto-feeds", canManageOffers, async (req, res) => {
   }
 });
 
-router.get("/offer-packages", canManageOffers, async (req, res) => {
+router.get("/offer-packages", canViewOffers, async (req, res) => {
   try {
     const { rows } = await query(
       `SELECT l.id AS location_id, l.building, l.zone_name,
@@ -1258,7 +1388,7 @@ router.get("/offer-packages", canManageOffers, async (req, res) => {
   }
 });
 
-router.get("/catalog", canManageOffers, async (req, res) => {
+router.get("/catalog", canViewOffers, async (req, res) => {
   try {
     const [{ rows: packages }, { rows: discounts }, { rows: offers }] = await Promise.all([
       query(
@@ -1450,8 +1580,8 @@ router.post("/locations", canManageOffers, async (req, res) => {
          latitude, longitude, active
        ) VALUES (
          $1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''),
-         NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
-         NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''),
+         NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10,
+         $11, $12, NULLIF($13, ''), NULLIF($14, ''),
          NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21, $22, $23
        )
        RETURNING id, building, zone_name, package AS location_category, ga_id,
@@ -1640,6 +1770,13 @@ router.post("/discounts", canManageOffers, async (req, res) => {
     if (validFrom && validTo && validTo < validFrom) {
       return res.status(400).json({ error: "valid_to cannot be before valid_from" });
     }
+    // Optional: discount ko kisi saved location + package se jodein taake
+    // feed All Feeds table mein dikhe (location -> package -> discount).
+    const locationId = String(body.location_id || "").trim();
+    const packageId = String(body.package_id || "").trim();
+    if ((locationId && !uuidPattern.test(locationId)) || (packageId && !uuidPattern.test(packageId))) {
+      return res.status(400).json({ error: "Invalid location or package selected" });
+    }
     const { rows: existing } = await query(
       `SELECT id, discount_name, discount_code FROM catalog_discounts
         WHERE (LOWER(BTRIM(discount_code)) = LOWER($1) AND $1 <> '')
@@ -1653,13 +1790,58 @@ router.post("/discounts", canManageOffers, async (req, res) => {
         error: `This discount already exists (${existing[0].discount_name}${existing[0].discount_code ? ` / ${existing[0].discount_code}` : ""}). Select it in Link instead of adding it again.`
       });
     }
-    const { rows } = await query(
-      `INSERT INTO catalog_discounts (discount_code, discount_name, discount_details, valid_from, valid_to, active)
-       VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [discountCode, discountName, discountDetails, validFrom, validTo, body.active !== false]
-    );
-    res.status(201).json(rows[0]);
+    let client;
+    try {
+      client = await getClient();
+      await client.query("BEGIN");
+      if (locationId) {
+        const { rows: locRows } = await client.query("SELECT id FROM locations WHERE id = $1", [locationId]);
+        if (!locRows.length) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ error: "Selected location not found" });
+        }
+      }
+      if (packageId) {
+        const { rows: pkgRows } = await client.query("SELECT id FROM catalog_packages WHERE id = $1", [packageId]);
+        if (!pkgRows.length) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ error: "Selected package not found" });
+        }
+      }
+      const { rows } = await client.query(
+        `INSERT INTO catalog_discounts (discount_code, discount_name, discount_details, valid_from, valid_to, active, package_id)
+         VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6, NULLIF($7, '')::uuid)
+         RETURNING *`,
+        [discountCode, discountName, discountDetails, validFrom, validTo, body.active !== false, packageId]
+      );
+      const created = rows[0];
+      if (packageId) {
+        await client.query(
+          "INSERT INTO package_discount_links (package_id, discount_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+          [packageId, created.id]
+        );
+      }
+      if (locationId && packageId) {
+        await client.query(
+          "INSERT INTO location_packages (location_id, package_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+          [locationId, packageId]
+        );
+        await client.query(
+          "INSERT INTO location_package_discounts (location_id, package_id, discount_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+          [locationId, packageId, created.id]
+        );
+      }
+      await client.query("COMMIT");
+      res.status(201).json({ ...created, location_id: locationId || null });
+    } catch (error) {
+      if (client) await client.query("ROLLBACK");
+      if (error.code === "23505") {
+        return res.status(409).json({ error: "A discount with this code already exists" });
+      }
+      res.status(500).json({ error: error.message });
+    } finally {
+      if (client) client.release();
+    }
   } catch (error) {
     if (error.code === "23505") {
       return res.status(409).json({ error: "A discount with this code already exists" });
@@ -2276,12 +2458,14 @@ router.get("/", async (req, res) => {
     const locationKey = makeLocationKey(building, zoneName, category);
     const zoneKey = makeLocationKey("", zoneName, category);
     const { rows } = await query(
-      `SELECT id, offer_name, description, price, discount_details, valid_from, valid_to, active
-       FROM location_offers
-       WHERE location_key IN ($1, $2) AND active = true
-         AND (valid_from IS NULL OR valid_from <= CURRENT_DATE)
-         AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
-       ORDER BY offer_name`,
+      `SELECT lo.id, lo.offer_name, lo.description, lo.price, lo.discount_details, lo.valid_from, lo.valid_to, lo.active, lo.package_id,
+              ARRAY_TO_STRING(cp.company_names, ', ') AS company_names
+         FROM location_offers lo
+         LEFT JOIN catalog_packages cp ON cp.id = lo.package_id
+        WHERE lo.location_key IN ($1, $2) AND lo.active = true
+          AND (lo.valid_from IS NULL OR lo.valid_from <= CURRENT_DATE)
+          AND (lo.valid_to IS NULL OR lo.valid_to >= CURRENT_DATE)
+        ORDER BY lo.offer_name`,
       [locationKey, zoneKey]
     );
     res.json(rows);

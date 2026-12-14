@@ -59,4 +59,5 @@ function initSocket() {
   socket.on("leads_imported", () => {
     if (activeView === "dataView" && typeof loadData === "function") loadData(dataPage);
   });
+  if (typeof initCalls === "function") initCalls(socket);
 }

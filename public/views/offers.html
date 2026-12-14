@@ -454,6 +454,17 @@
           </label>
         </div>
         <label class="field"><span>Status</span><select id="discActive"><option value="true">Active</option><option value="false">Draft</option></select></label>
+        <label class="field">
+          <span>Location (Optional — feed mein dikhane ke liye)</span>
+          <input type="text" id="discLocationSearch" placeholder="Search building / area (kam az kam 2 harf)..." autocomplete="off">
+        </label>
+        <div id="discLocationResults" class="search-results" style="display:none;"></div>
+        <input type="hidden" id="discLocationId">
+        <p class="result-text" id="discSelectedLocation">No location selected — discount sirf catalog mein save hoga.</p>
+        <label class="field">
+          <span>Package (Optional — location ke sath feed banegi)</span>
+          <select id="discPackageId" style="width:100%;padding:8px;"><option value="">No package</option></select>
+        </label>
         <div class="modal-footer" style="margin-top:16px;padding:0;">
           <button type="button" class="secondary" data-close-modal="modalAddDiscount">Cancel</button>
           <button type="submit" id="discSubmitBtn" class="primary" style="background:#d97706;">Save Discount</button>

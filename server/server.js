@@ -35,9 +35,12 @@ const areaRoutes = require("./routes/areas");
 const enquiriesRoutes = require("./routes/enquiries");
 const feedCategoryRoutes = require("./routes/feed-categories");
 const offerRoutes = require("./routes/offers");
+const callRoutes = require("./routes/calls");
+const { registerCallSocket } = require("./utils/calls");
 const agentPauseRoutes = require("./routes/agent-pauses");
 const personalNotesRoutes = require("./routes/personal-notes");
 const personalRemindersRoutes = require("./routes/personal-reminders");
+const scriptRoutes = require("./routes/scripts");
 const { checkIpWhitelist } = require("./middleware/auth");
 const { sendEodReport, sendMissedEodReportIfNeeded } = require("./utils/email");
 const { notifyOverdueCallbacks } = require("./utils/callbacks");
@@ -134,8 +137,10 @@ app.use("/api/offers", offerRoutes);
 app.use("/api/agent-pauses", agentPauseRoutes);
 app.use("/api/personal-notes", personalNotesRoutes);
 app.use("/api/personal-reminders", personalRemindersRoutes);
+app.use("/api/scripts", scriptRoutes);
 app.use("/api/enquiries", enquiriesRoutes);
 app.use("/api/feed-categories", feedCategoryRoutes);
+app.use("/api/calls", callRoutes);
 
 // Health check
 app.get("/health", (req, res) => {
@@ -147,7 +152,10 @@ app.use(express.static(path.join(__dirname, "../public"), {
   etag: true,
   lastModified: true,
   setHeaders(res, filePath) {
-    if (filePath.endsWith(".js") || filePath.endsWith(".css") || filePath.endsWith(".html")) {
+    if (filePath.endsWith(".html")) {
+      // HTML hamesha revalidate ho taake naya layout/code fauran dikhe
+      res.setHeader("Cache-Control", "no-cache");
+    } else if (filePath.endsWith(".js") || filePath.endsWith(".css")) {
       res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
     }
   }
@@ -155,6 +163,7 @@ app.use(express.static(path.join(__dirname, "../public"), {
 
 // SPA fallback
 app.get("*", (req, res) => {
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(__dirname, "../public/index.html"));
 });
 
@@ -207,7 +216,7 @@ async function start() {
 
     try {
       const { rows } = await query(
-        `SELECT u.id, u.role
+        `SELECT u.id, u.role, u.name
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.revoked = false
@@ -225,6 +234,7 @@ async function start() {
 
   io.on("connection", (socket) => {
     socket.join(`role:${socket.data.user.role}`);
+    registerCallSocket(io, socket);
     console.log("Client connected:", socket.id);
     socket.on("disconnect", () => console.log("Client disconnected:", socket.id));
   });

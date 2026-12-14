@@ -1,13 +1,14 @@
 const VIEW_REGISTRY = {
   agentDashboardView: { html: "/views/agent-dashboard.html?v=2", script: "/js/modules/agent-dashboard.js?v=2" },
-  agentView: { html: "/views/agent-desk.html?v=26", script: "/js/modules/agent-desk.js?v=30" },
-  offersView: { html: "/views/offers.html?v=25", script: "/js/modules/offers.js?v=33" },
+  agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
+  offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
   leadsView: { html: "/views/enquiry.html?v=6", script: "/js/modules/enquiry.js?v=6" },
   submittedEnquiriesView: { html: "/views/submitted-enquiries.html?v=6", script: "/js/modules/submitted-enquiries.js?v=6" },
   dataView: { html: "/views/data.html?v=9", script: "/js/modules/data.js?v=9" },
   notesView: { html: "/views/notes.html?v=1", script: "/js/modules/notes.js?v=1" },
   remindersView: { html: "/views/reminders.html?v=1", script: "/js/modules/personal-reminders.js?v=1" },
+  scriptsView: { html: "/views/scripts.html?v=1", script: "/js/modules/scripts.js?v=1" },
   managerView: { html: "/views/manager.html?v=6", script: "/js/modules/manager.js?v=6" },
   duplicateAccessView: { html: "/views/duplicate-access.html?v=1", script: "/js/modules/duplicate-access.js?v=1" },
   reportsView: { html: "/views/reports.html?v=6", script: "/js/modules/reports.js?v=6" },
@@ -102,6 +103,8 @@ function updateNav() {
   document.querySelectorAll("#viewContainer .view").forEach(v => v.classList.toggle("active", v.id === activeView));
   const activeBtn = document.querySelector(`[data-view="${activeView}"]`);
   document.querySelector("#pageTitle").textContent = activeBtn ? activeBtn.textContent : "LeadGuard";
+  const showScriptBtn = document.getElementById("showScriptBtn");
+  if (showScriptBtn) showScriptBtn.style.display = activeView === "agentView" ? "" : "none";
 }
 
 async function renderView() {

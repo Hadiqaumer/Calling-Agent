@@ -165,6 +165,10 @@ const API = {
     },
     delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
   },
+  calls: {
+    directory: () => api("/calls/directory"),
+    history: () => api("/calls/history")
+  },
   attempts: {
     create: (data) => api("/attempts", { method: "POST", body: JSON.stringify(data) }),
     updateCallbackFollowUp: (data) => api("/attempts/callback-follow-up", { method: "POST", body: JSON.stringify(data) }),
@@ -272,7 +276,7 @@ const API = {
   offers: {
     locations: (q) => api(`/offers/locations?q=${encodeURIComponent(q)}`),
     geocodeAddress: (q) => api(`/offers/geocode?q=${encodeURIComponent(q)}`),
-    feeds: (q = "", page = 1, pageSize = 20) => api(`/offers/auto-feeds?${new URLSearchParams({
+    feeds: (q = "", page = 1, pageSize = 20) => api(`/offers/feeds?${new URLSearchParams({
       q,
       page: String(page),
       pageSize: String(pageSize)
@@ -372,6 +376,15 @@ const API = {
       if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
       return data;
     }
+  },
+  scripts: {
+    list: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/scripts${qs ? "?" + qs : ""}`);
+    },
+    create: (data) => api("/scripts", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/scripts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/scripts/${encodeURIComponent(id)}`, { method: "DELETE" })
   },
   enquiries: {
     list: () => api("/enquiries"),

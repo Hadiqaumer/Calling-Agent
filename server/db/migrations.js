@@ -782,6 +782,39 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_catalog_offers_package_id ON catalog_offers(package_id);
       CREATE INDEX IF NOT EXISTS idx_catalog_discounts_package_id ON catalog_discounts(package_id);`
   },
+  {
+    id: 54,
+    name: "create_call_logs",
+    sql: `CREATE TABLE IF NOT EXISTS call_logs (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      caller_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      callee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status VARCHAR(20) NOT NULL CHECK (status IN ('answered', 'missed', 'declined')),
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      answered_at TIMESTAMPTZ,
+      ended_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      duration_seconds INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_call_logs_caller ON call_logs(caller_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_call_logs_callee ON call_logs(callee_id, started_at DESC);`
+  },
+  {
+    id: 55,
+    name: "create_call_scripts_table",
+    sql: `CREATE TABLE IF NOT EXISTS call_scripts (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title VARCHAR(255) NOT NULL,
+      content TEXT NOT NULL CHECK (char_length(BTRIM(content)) BETWEEN 1 AND 10000),
+      category VARCHAR(100) NOT NULL DEFAULT 'general',
+      active BOOLEAN NOT NULL DEFAULT true,
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_call_scripts_active ON call_scripts(active);
+    CREATE INDEX IF NOT EXISTS idx_call_scripts_category ON call_scripts(category);
+    CREATE INDEX IF NOT EXISTS idx_call_scripts_created_by ON call_scripts(created_by);`
+  },
 ];
 
 async function runMigrations() {

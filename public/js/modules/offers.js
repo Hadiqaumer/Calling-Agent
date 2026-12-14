@@ -8,6 +8,17 @@ let editingOfferId = null;
 let offerLocationSearchTimer = null;
 let offerLocationSearchSequence = 0;
 
+// Search agents get this view read-only: they can search and filter feeds,
+// locations, packages and discounts, but every edit / delete / update / link
+// control is hidden here and rejected by the API for their role.
+function offersReadOnly() {
+  return currentUser?.role === "agent";
+}
+
+function managerOnly(html) {
+  return offersReadOnly() ? "" : html;
+}
+
 function offerLocationKey(area) {
   return JSON.stringify([
     String(area.building || "").trim().toLowerCase(),
@@ -96,7 +107,7 @@ function renderOfferList() {
   }
   container.innerHTML = `
     <table>
-      <thead><tr><th>Offer / Discount</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Offer / Discount</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead>
       <tbody>${currentLocationOffers.map((offer, index) => `
         <tr>
           <td><strong>${escapeHtml(offer.offer_name)}</strong>${offer.description ? `<div class="result-text">${escapeHtml(offer.description)}</div>` : ""}</td>
@@ -104,10 +115,10 @@ function renderOfferList() {
           <td>${escapeHtml(offer.discount_details || "—")}</td>
           <td>${escapeHtml([offer.valid_from, offer.valid_to].filter(Boolean).join(" to ") || "No date limit")}</td>
           <td>${offer.active ? "Active" : "Inactive"}</td>
-          <td>
+          ${managerOnly(`<td>
             <button type="button" data-edit-offer="${index}">Edit</button>
             <button type="button" data-delete-offer="${index}">Delete</button>
-          </td>
+          </td>`)}
         </tr>
       `).join("")}</tbody>
     </table>
@@ -123,10 +134,10 @@ function renderCatalogTable(containerSelector, rows, type) {
   if (type === "package") {
     container.innerHTML = `
       <table>
-        <thead><tr><th>Select</th><th>Package</th><th>Code</th><th>Price</th><th>Location categories</th><th>Company</th><th>Internet type</th><th>Buildings</th><th>Discounts</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr>${managerOnly("<th>Select</th>")}<th>Package</th><th>Code</th><th>Price</th><th>Location categories</th><th>Company</th><th>Internet type</th><th>Buildings</th><th>Discounts</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead>
         <tbody>${rows.map(row => `
           <tr>
-            <td><input type="checkbox" class="package-row-select" data-package-select="${escapeHtml(row.id)}" aria-label="Select ${escapeHtml(row.package_name)}" ${selectedPackageCatalogIds.has(String(row.id)) ? "checked" : ""}></td>
+            ${managerOnly(`<td><input type="checkbox" class="package-row-select" data-package-select="${escapeHtml(row.id)}" aria-label="Select ${escapeHtml(row.package_name)}" ${selectedPackageCatalogIds.has(String(row.id)) ? "checked" : ""}></td>`)}
             <td><strong>${escapeHtml(row.package_name)}</strong>${row.description ? `<div class="result-text">${escapeHtml(String(row.description).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())}</div>` : ""}</td>
             <td>${escapeHtml(row.package_code || "—")}</td>
             <td>${row.price === null ? "—" : escapeHtml(row.price)}</td>
@@ -136,11 +147,11 @@ function renderCatalogTable(containerSelector, rows, type) {
             <td>${escapeHtml(row.assigned_building_count ?? row.location_count ?? 0)}<div class="result-text">${row.building_mode === "all" ? "All in selected zones" : "Selected buildings"}</div></td>
             <td>${escapeHtml(row.discount_count)}</td>
             <td>${row.active ? "Active" : "Draft"}</td>
-            <td class="package-actions">
+            ${managerOnly(`<td class="package-actions">
               <button type="button" class="secondary location-icon-button" data-edit-package="${escapeHtml(row.id)}" aria-label="Edit package" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
               <button type="button" class="secondary location-icon-button" data-toggle-package="${escapeHtml(row.id)}" data-active="${row.active}" aria-label="${row.active ? "Move package to draft" : "Publish package"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button>
               <button type="button" class="secondary location-icon-button danger" data-delete-package="${escapeHtml(row.id)}" aria-label="Delete package" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
-            </td>
+            </td>`)}
           </tr>
         `).join("")}</tbody>
       </table>
@@ -150,7 +161,7 @@ function renderCatalogTable(containerSelector, rows, type) {
   if (type === "offer") {
     container.innerHTML = `
       <table>
-        <thead><tr><th>Offer</th><th>Code</th><th>Description</th><th>Validity</th><th>Feeds</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Offer</th><th>Code</th><th>Description</th><th>Validity</th><th>Feeds</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead>
         <tbody>${rows.map(row => `
           <tr><td><strong>${escapeHtml(row.offer_name)}</strong></td>
             <td>${escapeHtml(row.offer_code || "—")}</td>
@@ -158,16 +169,16 @@ function renderCatalogTable(containerSelector, rows, type) {
             <td>${escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to ") || "No date limit")}</td>
             <td>${escapeHtml(row.feed_count ?? 0)}</td>
             <td>${row.active ? "Active" : "Draft"}</td>
-            <td><button type="button" data-edit-catalog-offer="${escapeHtml(row.id)}">Edit</button>
+            ${managerOnly(`<td><button type="button" data-edit-catalog-offer="${escapeHtml(row.id)}">Edit</button>
               <button type="button" data-toggle-catalog-offer="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
-              <button type="button" data-delete-catalog-offer="${escapeHtml(row.id)}">Delete</button></td></tr>
+              <button type="button" data-delete-catalog-offer="${escapeHtml(row.id)}">Delete</button></td>`)}</tr>
         `).join("")}</tbody>
       </table>`;
     return;
   }
   container.innerHTML = `
     <table>
-      <thead><tr><th>Discount</th><th>Code</th><th>Details</th><th>Packages</th><th>Offers</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Discount</th><th>Code</th><th>Details</th><th>Packages</th><th>Offers</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead>
       <tbody>${rows.map(row => `
         <tr>
           <td><strong>${escapeHtml(row.discount_name)}</strong>${row.valid_from || row.valid_to ? `<div class="result-text">${escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to "))}</div>` : ""}</td>
@@ -176,9 +187,9 @@ function renderCatalogTable(containerSelector, rows, type) {
           <td>${escapeHtml(row.package_count)}</td>
           <td>${escapeHtml(row.offer_count)}</td>
           <td>${row.active ? "Active" : "Draft"}</td>
-          <td><button type="button" data-edit-discount="${escapeHtml(row.id)}">Edit</button>
+          ${managerOnly(`<td><button type="button" data-edit-discount="${escapeHtml(row.id)}">Edit</button>
             <button type="button" data-toggle-discount="${escapeHtml(row.id)}" data-active="${row.active}">${row.active ? "Move to Draft" : "Publish"}</button>
-            <button type="button" data-delete-discount="${escapeHtml(row.id)}">Delete</button></td>
+            <button type="button" data-delete-discount="${escapeHtml(row.id)}">Delete</button></td>`)}
         </tr>
       `).join("")}</tbody>
     </table>
@@ -259,10 +270,10 @@ function renderPromotionCatalog() {
     container.innerHTML = '<p class="result-text">No offers or discounts have been added yet.</p>';
     return;
   }
-  container.innerHTML = `<table><thead><tr><th>Offer name</th><th>Description</th><th>Zone type</th><th>Company name</th><th>Package</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(row => {
+  container.innerHTML = `<table><thead><tr><th>Offer name</th><th>Description</th><th>Zone type</th><th>Company name</th><th>Package</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead><tbody>${rows.map(row => {
     const key = `${row.kind}:${row.id}`;
     const description = String(row.details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    return `<tr><td><strong>${escapeHtml(row.name)}</strong></td><td>${escapeHtml(description || "—")}</td><td>${escapeHtml(row.zone_type || "—")}</td><td>${escapeHtml(row.company_name || "—")}</td><td>${escapeHtml(row.package_name || "—")}</td><td>${row.active ? "Active" : "Draft"}</td><td class="package-actions"><button type="button" class="secondary location-icon-button" data-edit-promotion="${escapeHtml(key)}" aria-label="Edit offer or discount" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button type="button" class="secondary location-icon-button" data-toggle-promotion="${escapeHtml(key)}" aria-label="${row.active ? "Move to draft" : "Publish"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button><button type="button" class="secondary location-icon-button danger" data-delete-promotion="${escapeHtml(key)}" aria-label="Delete offer or discount" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(row.name)}</strong></td><td>${escapeHtml(description || "—")}</td><td>${escapeHtml(row.zone_type || "—")}</td><td>${escapeHtml(row.company_name || "—")}</td><td>${escapeHtml(row.package_name || "—")}</td><td>${row.active ? "Active" : "Draft"}</td>${managerOnly(`<td class="package-actions"><button type="button" class="secondary location-icon-button" data-edit-promotion="${escapeHtml(key)}" aria-label="Edit offer or discount" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button type="button" class="secondary location-icon-button" data-toggle-promotion="${escapeHtml(key)}" aria-label="${row.active ? "Move to draft" : "Publish"}" title="${row.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${row.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button><button type="button" class="secondary location-icon-button danger" data-delete-promotion="${escapeHtml(key)}" aria-label="Delete offer or discount" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button></td>`)}</tr>`;
   }).join("")}</tbody></table>`;
 }
 
@@ -291,6 +302,13 @@ async function loadOfferCatalog() {
 }
 
 async function loadOffersForManagement() {
+  // /offers/manage is manager-only, so a read-only agent must never call it.
+  if (offersReadOnly()) {
+    currentLocationOffers = [];
+    const list = document.querySelector("#offerList");
+    if (list) list.innerHTML = '<p class="result-text">Read-only view: search feeds, locations, packages and offers &amp; discounts from their tabs.</p>';
+    return;
+  }
   if (!selectedOfferLocation && !selectedBulkLocations.size) return;
   const listPanel = document.querySelector("#offerListPanel");
   const editorPanel = document.querySelector("#offerEditorPanel");
@@ -314,6 +332,7 @@ async function loadOffersForManagement() {
 }
 
 function editOffer(offer) {
+  if (offersReadOnly()) return;
   editingOfferId = offer.id;
   document.querySelector("#offerEditorTitle").textContent = "Edit offer";
   document.querySelector("#saveOfferBtn").textContent = "Save changes";
@@ -328,6 +347,7 @@ function editOffer(offer) {
 }
 
 async function saveOffer() {
+  if (offersReadOnly()) return;
   const bulkLocations = Array.from(selectedBulkLocations.values());
   if (!selectedOfferLocation && !bulkLocations.length) {
     toast("Select a location before saving an offer", "error");
@@ -669,6 +689,7 @@ function sanitizePackageEditorContent(value) {
 }
 
 async function loadPromotionFormOptions() {
+  if (offersReadOnly()) return;
   promotionFormOptions = await API.offers.promotionFormOptions();
   const zone = document.querySelector("#catalogOfferZoneType");
   const company = document.querySelector("#catalogOfferCompany");
@@ -702,6 +723,7 @@ async function openNewPromotionModal() {
 }
 
 function openModalById(modalId) {
+  if (offersReadOnly() && modalId !== "modalPackageTable") return;
   const modal = document.querySelector(`#${modalId}`);
   if (!modal) return;
   modal.style.display = "flex";
@@ -733,7 +755,7 @@ function activateOfferTab(tabId) {
     loadLocationFilterOptions();
     loadLocationsByCategory();
   }
-  if (["packages", "offerCatalog", "discounts"].includes(tabId)) loadOfferCatalog();
+  if (["packages", "promotions", "offerCatalog", "discounts"].includes(tabId)) loadOfferCatalog();
 }
 
 function clearLinkLocationSelection() {
@@ -840,6 +862,7 @@ async function refreshPackageBuildingOptions() {
 }
 
 async function loadPackageFormOptions() {
+  if (offersReadOnly()) return;
   packageFormOptions = await API.offers.packageFormOptions();
   const companyList = document.querySelector("#pkgCompanyOptions");
   const internetList = document.querySelector("#pkgInternetOptions");
@@ -935,6 +958,71 @@ function renderLinkLocationResults(locations) {
   results.style.display = "block";
 }
 
+function clearDiscLocationSelection() {
+  discSelectedLocation = null;
+  const hidden = document.querySelector("#discLocationId");
+  if (hidden) hidden.value = "";
+  const label = document.querySelector("#discSelectedLocation");
+  if (label) label.textContent = "No location selected — discount sirf catalog mein save hoga.";
+}
+
+function selectDiscLocation(location) {
+  if (!location) return;
+  discSelectedLocation = location;
+  const hidden = document.querySelector("#discLocationId");
+  if (hidden) hidden.value = location.id || "";
+  const label = document.querySelector("#discSelectedLocation");
+  if (label) label.textContent = `Selected: ${offerAreaLabel(location)}`;
+  const search = document.querySelector("#discLocationSearch");
+  if (search) search.value = location.building || "";
+  const results = document.querySelector("#discLocationResults");
+  if (results) results.style.display = "none";
+}
+
+function renderDiscLocationResults(locations) {
+  const results = document.querySelector("#discLocationResults");
+  if (!results) return;
+  discLocationResultsCache = locations;
+  if (!locations.length) {
+    results.innerHTML = '<div class="search-result-item">No matching saved locations. Pehle "Add Location" se ye location add karein.</div>';
+    results.style.display = "block";
+    return;
+  }
+  results.innerHTML = locations.map((area, index) => `
+    <button type="button" class="search-result-item" data-disc-location-index="${index}">
+      <strong>${escapeHtml(area.building || "Unnamed building")}</strong>
+      <span>${escapeHtml([area.zone_name, area.emirate, area.zone_id ? `Zone ID: ${area.zone_id}` : ""].filter(Boolean).join(" — "))}</span>
+      <span>${escapeHtml([area.location_category || "No category", area.area_type, area.ga_id ? `GA ID: ${area.ga_id}` : ""].filter(Boolean).join(" · "))}</span>
+    </button>
+  `).join("");
+  results.style.display = "block";
+}
+
+async function populateDiscPackageOptions() {
+  const pkgSelect = document.querySelector("#discPackageId");
+  if (!pkgSelect) return;
+  try {
+    const catalog = await API.offers.catalog();
+    const packages = (catalog.packages || []).filter(pkg => pkg.active !== false);
+    pkgSelect.innerHTML = packages.length
+      ? '<option value="">No package</option>' + packages.map(pkg =>
+        `<option value="${escapeHtml(pkg.id)}">${escapeHtml(pkg.package_name)}${pkg.package_code ? ` (${escapeHtml(pkg.package_code)})` : ""}${pkg.price !== null && pkg.price !== "" ? ` — ${escapeHtml(pkg.price)}` : ""}</option>`).join("")
+      : '<option value="">No packages yet — pehle Add Package karein</option>';
+  } catch (error) {
+    pkgSelect.innerHTML = '<option value="">Packages load nahi hue</option>';
+  }
+}
+
+function openNewDiscountModal() {
+  editingDiscountId = null;
+  document.querySelector("#formAddDiscount")?.reset();
+  document.querySelector("#discModalTitle").textContent = "Add New Catalog Discount";
+  document.querySelector("#discSubmitBtn").textContent = "Save Discount";
+  clearDiscLocationSelection();
+  populateDiscPackageOptions();
+  openModalById("modalAddDiscount");
+}
+
 async function populateLinkOfferDropdowns() {
   const pkgSelect = document.querySelector("#linkPackageId");
   const offerSelect = document.querySelector("#linkCatalogOfferId");
@@ -979,6 +1067,10 @@ function openCatalogImportModal(entity) {
 }
 
 let linkModalMode = "link";
+let discSelectedLocation = null;
+let discLocationResultsCache = [];
+let discLocationSearchSequence = 0;
+let discLocationSearchTimer = null;
 let feedsRows = [];
 let feedsPage = 1;
 let feedsTotalPages = 1;
@@ -1002,7 +1094,6 @@ async function loadAllFeeds(page = feedsPage) {
         ? `${data.feeds_count} feed(s) · ${data.total - data.feeds_count} location(s) without feed${queryText ? ` for "${queryText}"` : ""}`
         : `${data.total} row(s)${queryText ? ` for "${queryText}"` : ""}`;
     }
-    if (status) status.textContent = `${data.total} pricing plan(s)${data.with_promotions !== undefined ? ` - ${data.with_promotions} with matching offers / discounts` : ""}${queryText ? ` for "${queryText}"` : ""}`;
     renderAllFeeds(feedsRows, pageSize);
     const pageInfo = document.querySelector("#feedsPageInfo");
     if (pageInfo) pageInfo.textContent = `Page ${feedsPage} of ${feedsTotalPages}`;
@@ -1017,7 +1108,7 @@ async function loadAllFeeds(page = feedsPage) {
   }
 }
 
-function renderLegacyFeeds(rows, pageSize = 20) {
+function renderAllFeeds(rows, pageSize = 20) {
   const wrap = document.querySelector("#allFeedsTable");
   if (!wrap) return;
   if (!rows.length) {
@@ -1026,7 +1117,7 @@ function renderLegacyFeeds(rows, pageSize = 20) {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>#</th><th>Location</th><th>Offer / Discount</th><th>Package</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>#</th><th>Location</th><th>Offer / Discount</th><th>Package</th><th>Price</th><th>Details / Terms</th><th>Validity</th><th>Status</th>${managerOnly("<th>Actions</th>")}</tr></thead>
       <tbody>${rows.map((row, index) => `
         <tr>
           <td>${escapeHtml((feedsPage - 1) * pageSize + index + 1)}</td>
@@ -1036,64 +1127,23 @@ function renderLegacyFeeds(rows, pageSize = 20) {
           <td>${row.package_name ? `<strong>${escapeHtml(row.package_name)}</strong>${row.package_code ? `<div class="result-text">${escapeHtml(row.package_code)}</div>` : ""}` : row.available_packages ? `<strong>${escapeHtml(row.available_packages)}</strong><div class="result-text">Available — feed not created yet</div>` : '<span style="opacity:0.5;">No package</span>'}</td>
           <td>${row.price === null || row.price === "" ? "—" : escapeHtml(row.price)}</td>
           <td>${row.discount_details ? escapeHtml(row.discount_details) : row.discount_names ? escapeHtml(row.discount_names) : '<span style="opacity:0.5;">No discount</span>'}</td>
-          <td>${row.has_feed ? (row.valid_from || row.valid_to ? escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to ")) : '<span style="opacity:0.5;">No limit</span>') : '<span style="opacity:0.5;">—</span>'}</td>
+          <td>${row.valid_from || row.valid_to ? escapeHtml([row.valid_from, row.valid_to].filter(Boolean).join(" to ")) : '<span style="opacity:0.5;">No limit</span>'}</td>
           <td>${row.has_feed ? (row.active ? '<span style="color:var(--success);font-weight:700;">Active</span>' : '<span style="color:var(--danger);font-weight:700;">Inactive</span>') : '<span style="opacity:0.7;">No feed</span>'}</td>
-          <td>${row.has_feed ? `
-            <button type="button" data-feed-edit-index="${index}">Edit</button>
-            <button type="button" data-feed-delete-index="${index}">Delete</button>` : `
-            <button type="button" data-feed-add-location-index="${index}">Add Feed</button>`}
-          </td>
+          ${managerOnly(row.has_feed
+            ? `<td><button type="button" data-feed-edit-index="${index}">Edit</button>
+            <button type="button" data-feed-delete-index="${index}">Delete</button></td>`
+            : `<td><button type="button" data-feed-add-location-index="${index}">Add Feed</button></td>`)}
         </tr>
       `).join("")}</tbody>
     </table>
   `;
 }
 
-function renderAllFeeds(rows, pageSize = 20) {
-  const wrap = document.querySelector("#allFeedsTable");
-  if (!wrap) return;
-  if (!rows.length) {
-    wrap.innerHTML = '<p class="result-text">No automatic package feeds match these saved locations and selections.</p>';
-    return;
-  }
-  wrap.innerHTML = `<table><thead><tr><th>#</th><th>Location</th><th>Zone type</th><th>Package</th><th>Companies</th><th>Offer / Discount</th><th>Description / Terms</th><th>Price</th></tr></thead><tbody>${rows.map((row, index) => `
-    <tr>
-      <td>${escapeHtml((feedsPage - 1) * pageSize + index + 1)}</td>
-      <td><strong>${escapeHtml(row.building || "Unnamed location")}</strong><div class="result-text">${escapeHtml([row.zone_name, row.emirate, row.zone_id ? `Zone ID: ${row.zone_id}` : ""].filter(Boolean).join(" | ") || "—")}</div></td>
-      <td>${escapeHtml(row.zone_type || "—")}</td>
-      <td><strong>${escapeHtml(row.package_name)}</strong>${row.package_code ? `<div class="result-text">${escapeHtml(row.package_code)}</div>` : ""}</td>
-      <td>${escapeHtml(row.company_names || "—")}</td>
-      <td>${escapeHtml(row.promotion_names || "No matching offer / discount")}</td>
-      <td>${escapeHtml(String(row.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() || "—")}</td>
-      <td>${row.price === null || row.price === "" ? "—" : escapeHtml(row.price)}</td>
-    </tr>`).join("")}</tbody></table>`;
-}
-
-function renderAllFeeds(rows) {
-  const wrap = document.querySelector("#allFeedsTable");
-  if (!wrap) return;
-  if (!rows.length) {
-    wrap.innerHTML = '<p class="result-text">No saved active packages found. Add a package to show it here as a pricing plan.</p>';
-    return;
-  }
-  wrap.innerHTML = `<div class="auto-pricing-grid">${rows.map(row => {
-    const description = String(row.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    const promoDetails = String(row.promotion_details || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    const zones = String(row.zone_names || "").split(", ").filter(Boolean);
-    return `<article class="auto-pricing-card">
-      <div class="auto-pricing-promo">${escapeHtml(row.promotion_names || "No offer or discount")}</div>
-      <div class="auto-pricing-main"><div><span class="auto-pricing-label">Pricing plan</span><h3>${escapeHtml(row.package_name || "Unnamed package")}</h3>${row.package_code ? `<span class="result-text">${escapeHtml(row.package_code)}</span>` : ""}</div>
-        <div class="auto-pricing-price">${row.price === null || row.price === "" ? "Price not set" : escapeHtml(row.price)}</div></div>
-      ${description ? `<p class="auto-pricing-description">${escapeHtml(description)}</p>` : ""}
-      ${promoDetails ? `<p class="auto-pricing-discount">${escapeHtml(promoDetails)}</p>` : ""}
-      <div class="auto-pricing-zones"><strong>Zone Type / Area Type / Category</strong>${zones.length
-        ? `<div class="auto-pricing-chips">${zones.map(zone => `<span>${escapeHtml(zone)}</span>`).join("")}</div>`
-        : '<span class="result-text">No matching saved location zones</span>'}</div>
-    </article>`;
-  }).join("")}</div>`;
-}
-
 async function openLinkModal(preselectLocation = null, mode = "link") {
+  if (offersReadOnly()) {
+    toast("Read-only access: linking locations, packages and discounts is not allowed for your role.", "error");
+    return;
+  }
   linkModalMode = mode === "feed" ? "feed" : "link";
   const isFeed = linkModalMode === "feed";
   const title = document.querySelector("#modalLinkTitle");
@@ -1167,16 +1217,16 @@ async function loadLocationManagement(page = locationPage) {
     }
     wrap.innerHTML = `
       <table>
-        <thead><tr><th><input type="checkbox" id="locationSelectAllTable" aria-label="Select all locations on this page" style="width:auto;"></th><th>Actions</th><th>Building</th><th>Zone</th><th>Location category / Zone type / Area type</th><th>Emirate</th><th>GID</th><th>Address</th><th>Zone subname</th><th>Area name</th><th>Zone ID</th><th>CID</th><th>Retail region</th><th>Retail areas</th><th>Coordinates</th><th>Status</th></tr></thead>
+        <thead><tr>${managerOnly('<th><input type="checkbox" id="locationSelectAllTable" aria-label="Select all locations on this page" style="width:auto;"></th><th>Actions</th>')}<th>Building</th><th>Zone</th><th>Location category / Zone type / Area type</th><th>Emirate</th><th>GID</th><th>Address</th><th>Zone subname</th><th>Area name</th><th>Zone ID</th><th>CID</th><th>Retail region</th><th>Retail areas</th><th>Coordinates</th><th>Status</th></tr></thead>
         <tbody>${locationManagementRows.map((loc, index) => `
           <tr>
-            <td><input type="checkbox" class="location-row-select" data-location-id="${escapeHtml(loc.id)}" aria-label="Select location" style="width:auto;" ${selectedLocationIds.has(loc.id) ? "checked" : ""}></td>
-            <td class="location-row-actions"><div class="location-icon-group">
+            ${managerOnly(`<td><input type="checkbox" class="location-row-select" data-location-id="${escapeHtml(loc.id)}" aria-label="Select location" style="width:auto;" ${selectedLocationIds.has(loc.id) ? "checked" : ""}></td>`)}
+            ${managerOnly(`<td class="location-row-actions"><div class="location-icon-group">
               <button type="button" class="secondary location-icon-button" data-edit-location="${index}" aria-label="Edit location" title="Edit / Update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
               <button type="button" class="secondary location-icon-button" data-toggle-location="${index}" data-active="${loc.active}" aria-label="${loc.active ? "Move location to draft" : "Publish location"}" title="${loc.active ? "Move to Draft" : "Publish"}"><svg viewBox="0 0 24 24" aria-hidden="true">${loc.active ? '<path d="M3 8h18v12H3z"/><path d="M3 8l2-4h14l2 4M12 12v5m-3-3 3 3 3-3"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'}</svg></button>
               <button type="button" class="secondary location-icon-button" data-management-link-index="${index}" aria-label="Link location" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
               <button type="button" class="secondary location-icon-button danger" data-management-delete-index="${index}" aria-label="Delete location" title="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
-            </div></td>
+            </div></td>`)}
             <td><strong>${escapeHtml(loc.building || "—")}</strong></td>
             <td>${escapeHtml(loc.zone_name || "—")}</td>
             <td>${escapeHtml(loc.location_category || loc.zone_type || loc.area_type || "—")}</td>
@@ -1269,6 +1319,7 @@ function fillLocationFormFromSuggestion(location) {
 
 window.ViewControllers.offersView = {
   async init() {
+    if (offersReadOnly()) this.applyReadOnlyMode();
     this.initTabs();
     this.initHeaderDropdowns();
     this.initAddCategoryButton();
@@ -1371,7 +1422,7 @@ window.ViewControllers.offersView = {
     document.querySelectorAll("#btnOpenPackageModal, .btnOpenPackageModal").forEach(btn =>
       btn.addEventListener("click", openNewPackageModal));
     document.querySelectorAll("#btnOpenDiscountModal, .btnOpenDiscountModal").forEach(btn =>
-      btn.addEventListener("click", () => openModalById("modalAddDiscount")));
+      btn.addEventListener("click", openNewDiscountModal));
     document.querySelectorAll(".btnOpenCatalogOfferModal").forEach(btn => btn.addEventListener("click", openNewPromotionModal));
     document.querySelectorAll("#btnOpenLinkOfferModal, .btnOpenLinkOfferModal").forEach(btn =>
       btn.addEventListener("click", () => openLinkModal(null, btn.dataset.openFeed ? "feed" : "link")));
@@ -1657,6 +1708,7 @@ window.ViewControllers.offersView = {
         await loadLocationFilterOptions();
         loadLocationsByCategory(document.querySelector("#locationCategoryFilter")?.value || "", 1);
         loadLocationManagement();
+        loadAllFeeds(1);
       } catch (error) {
         toast(error.message, "error");
       }
@@ -1708,6 +1760,7 @@ window.ViewControllers.offersView = {
         document.querySelector("#formAddPackage").reset();
         resetPackageFormState();
         loadOfferCatalog();
+        loadAllFeeds(1);
       } catch (error) {
         toast(error.message, "error");
       } finally {
@@ -1718,7 +1771,40 @@ window.ViewControllers.offersView = {
       }
     });
 
-    // ==== ADD DISCOUNT (alehda) ====
+    // ==== ADD DISCOUNT (alehda) — optional location + package pickers ====
+    const discSearch = document.querySelector("#discLocationSearch");
+    const discResults = document.querySelector("#discLocationResults");
+    if (discSearch && discResults) {
+      discSearch.addEventListener("input", () => {
+        if (discSelectedLocation && discSearch.value.trim() !== discSelectedLocation.building) {
+          clearDiscLocationSelection();
+        }
+        clearTimeout(discLocationSearchTimer);
+        const requestId = ++discLocationSearchSequence;
+        const term = discSearch.value.trim();
+        if (term.length < 2) {
+          discResults.style.display = "none";
+          return;
+        }
+        discLocationSearchTimer = setTimeout(async () => {
+          try {
+            const locations = await API.offers.locations(term);
+            if (requestId === discLocationSearchSequence) renderDiscLocationResults(locations);
+          } catch (error) {
+            if (requestId === discLocationSearchSequence) {
+              discResults.innerHTML = `<div class="search-result-item">${escapeHtml(error.message)}</div>`;
+              discResults.style.display = "block";
+            }
+          }
+        }, 250);
+      });
+      discResults.addEventListener("click", event => {
+        const button = event.target.closest("[data-disc-location-index]");
+        if (!button) return;
+        selectDiscLocation(discLocationResultsCache[Number(button.dataset.discLocationIndex)]);
+      });
+    }
+
     document.querySelector("#formAddDiscount")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const data = {
@@ -1733,6 +1819,10 @@ window.ViewControllers.offersView = {
         toast("Discount name is required", "error");
         return;
       }
+      if (!editingDiscountId) {
+        data.location_id = discSelectedLocation?.id || document.querySelector("#discLocationId")?.value || null;
+        data.package_id = document.querySelector("#discPackageId")?.value || null;
+      }
       try {
         if (editingDiscountId) await API.offers.updateDiscount(editingDiscountId, data);
         else await API.offers.createDiscount(data);
@@ -1742,7 +1832,9 @@ window.ViewControllers.offersView = {
         document.querySelector("#discSubmitBtn").textContent = "Save Discount";
         closeModalById("modalAddDiscount");
         document.querySelector("#formAddDiscount").reset();
+        clearDiscLocationSelection();
         await loadOfferCatalog();
+        await loadAllFeeds(1);
       } catch (error) {
         toast(error.message, "error");
       }
@@ -2300,6 +2392,39 @@ window.ViewControllers.offersView = {
     // when its tab is opened so its large catalog queries cannot delay feeds.
   },
 
+  applyReadOnlyMode() {
+    // Agents can read the catalog but cannot add, edit, delete or link anything.
+    const view = document.querySelector("#offersView");
+    if (!view) return;
+    view.classList.add("offers-readonly");
+    [
+      ".offer-actionbar", ".offer-catalog-shortcuts", ".offer-advanced-manager",
+      ".btnOpenLocationModal", ".btnOpenPackageModal", ".btnOpenCatalogOfferModal", ".btnOpenLinkOfferModal",
+      "#offerEditorPanel", "#tabpanel-imports",
+      "#bulkDeleteLocationsBtn", "#bulkDeletePackagesBtn"
+    ].forEach(selector => view.querySelectorAll(selector).forEach(element => {
+      element.style.display = "none";
+    }));
+    // Catalog dialogs live outside offersView; keep their write controls disabled too.
+    ["modalAddLocation", "modalAddPackage", "modalAddOffer", "modalAddDiscount", "modalLinkOffer", "modalImportEntity"].forEach(id => {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      modal.style.display = "none";
+      modal.querySelectorAll("input, select, textarea, button[type='submit'], #catalogImportSubmit").forEach(control => {
+        control.disabled = true;
+      });
+      modal.querySelectorAll("[contenteditable]").forEach(editor => editor.setAttribute("contenteditable", "false"));
+    });
+    ["#locationSelectAll", "#packageSelectAll"].forEach(selector => {
+      const input = view.querySelector(selector);
+      if (input) input.closest("label")?.style.setProperty("display", "none");
+    });
+    const note = document.createElement("p");
+    note.className = "result-text";
+    note.textContent = "Read-only view: you can search and filter locations, packages, feeds and discounts, but adding, editing, deleting or linking stays with managers.";
+    view.querySelector(".panel-header")?.after(note);
+  },
+
   render() {
     if (selectedOfferLocation) {
       const label = document.querySelector("#offerSelectedLocation");
@@ -2390,11 +2515,7 @@ window.ViewControllers.offersView = {
         openModalById("modalAddOffer");
         break;
       case "discount-manual":
-        editingDiscountId = null;
-        document.querySelector("#formAddDiscount")?.reset();
-        document.querySelector("#discModalTitle").textContent = "Add New Catalog Discount";
-        document.querySelector("#discSubmitBtn").textContent = "Save Discount";
-        openModalById("modalAddDiscount");
+        openNewDiscountModal();
         break;
       default:
         break;

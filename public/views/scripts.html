@@ -1,0 +1,47 @@
+<section id="scriptsView" class="view">
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Call Scripts</p>
+        <h3>Scripts</h3>
+      </div>
+      <p class="result-text">Admin, manager, HR and team leaders can add and manage scripts. All roles can view active scripts.</p>
+    </div>
+
+    <!-- Add / Edit Script Form -->
+    <form id="scriptForm" class="script-form" novalidate>
+      <input type="hidden" id="scriptId">
+      <label class="field">
+        <span>Script title</span>
+        <input id="scriptTitle" type="text" maxlength="255" placeholder="e.g. Greeting script" required>
+      </label>
+      <label class="field">
+        <span>Category</span>
+        <input id="scriptCategory" type="text" maxlength="100" placeholder="e.g. general, sales, support" value="general">
+      </label>
+      <label class="field">
+        <span>Script content</span>
+        <textarea id="scriptContent" rows="6" maxlength="10000" placeholder="Enter the call script text..." required></textarea>
+      </label>
+      <div class="button-row" style="margin-top:12px;gap:8px;">
+        <button type="submit" id="scriptSaveBtn" class="primary full">Save script</button>
+        <button type="button" id="scriptCancelBtn" class="secondary">Cancel</button>
+      </div>
+      <div id="scriptFormError" class="result-text" style="color:var(--danger);margin-top:8px;" hidden></div>
+    </form>
+
+    <!-- Scripts List -->
+    <div style="margin-top:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <h4 style="margin:0;">Available scripts <span id="scriptCountBadge" class="status-pill neutral">0</span></h4>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" id="filterAllBtn" class="filter-btn active" data-filter="">All</button>
+          <button type="button" id="filterActiveBtn" class="filter-btn" data-filter="true">Active only</button>
+        </div>
+      </div>
+      <div id="scriptsList" class="scripts-list" aria-live="polite">
+        <p class="result-text">Loading scripts...</p>
+      </div>
+    </div>
+  </section>
+</section>

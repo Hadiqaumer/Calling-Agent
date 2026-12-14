@@ -2109,3 +2109,112 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
   #offersView .offer-catalog-shortcuts { grid-template-columns: 1fr; }
   #offersView .offer-builder-heading { align-items: flex-start; flex-direction: column; }
 }
+
+/* Simulated in-app calls (ringing popup + timer) */
+.call-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  z-index: 10000;
+  padding: 16px;
+}
+.call-overlay[hidden] { display: none; }
+.call-dialog {
+  background: var(--panel, #fff);
+  border-radius: 16px;
+  padding: 24px;
+  width: min(380px, calc(100vw - 32px));
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+.call-dialog h2 { margin: 4px 0 2px; }
+.call-timer {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin: 10px 0 16px;
+}
+.call-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.call-end-btn {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+  font-weight: 700;
+}
+.call-directory-card {
+  width: min(660px, calc(100vw - 32px));
+  height: min(720px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  text-align: left;
+}
+.call-directory-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.call-directory-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.call-user-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
+  padding: 8px 12px;
+  flex: 0 0 auto;
+}
+.call-user-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--soft, #f1f5f9);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.call-user-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.call-user-meta strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-user-meta .result-text {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-directory-card > .result-text,
+.call-directory-card > input[type="search"],
+.call-history-title { flex: 0 0 auto; }
+.call-directory-head { flex: 0 0 auto; }
+.call-history-title { margin: 18px 0 0; }
+.call-status-chip {
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--soft, #f1f5f9);
+  white-space: nowrap;
+}
+.call-status-chip.answered { color: #15803d; }
+.call-status-chip.missed { color: #b91c1c; }
+.call-status-chip.declined { color: #b45309; }
+#callDirectoryOverlay { z-index: 10010; }
+#callOverlay { z-index: 10020; }
+
+/* Call popup/directory khula ho to corner widgets card ke oopar na aayein */
+body:has(.call-overlay:not([hidden])) #personalNotesWidget,
+body:has(.call-overlay:not([hidden])) #personalRemindersWidget {
+  display: none !important;
+}
+#callDirectoryList { flex: 1 1 auto; min-height: 96px; overflow-y: auto; padding-right: 4px; }
+#callHistoryList { flex: 0 1 auto; max-height: 24vh; min-height: 0; overflow-y: auto; padding-right: 4px; }
