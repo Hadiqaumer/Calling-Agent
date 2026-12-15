@@ -832,6 +832,12 @@ const migrations = [
     CREATE INDEX IF NOT EXISTS idx_locations_area_name_trgm ON locations USING gin (area_name gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_locations_search_trgm ON locations USING gin ((COALESCE(building::text, '') || ' ' || COALESCE(full_address::text, '') || ' ' || COALESCE(area_name::text, '') || ' ' || COALESCE(zone_name::text, '') || ' ' || COALESCE(sub_zone::text, '') || ' ' || COALESCE(zone_type::text, '') || ' ' || COALESCE(area_type::text, '') || ' ' || COALESCE(package::text, '') || ' ' || COALESCE(emirate::text, '') || ' ' || COALESCE(country::text, '') || ' ' || COALESCE(postal_code::text, '') || ' ' || COALESCE(ga_id::text, '') || ' ' || COALESCE(cid::text, '') || ' ' || COALESCE(zone_id::text, '') || ' ' || COALESCE(retail_4_regions::text, '') || ' ' || COALESCE(retail_16_areas::text, '')) gin_trgm_ops);`
   },
+  {
+    id: 58,
+    name: "attempts_user_created_indexes",
+    sql: `CREATE INDEX IF NOT EXISTS idx_attempts_user_created ON attempts (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_attempts_created ON attempts (created_at DESC);`
+  },
 ];
 
 async function runMigrations() {

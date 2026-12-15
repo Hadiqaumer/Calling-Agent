@@ -278,6 +278,10 @@ const API = {
       const qs = new URLSearchParams(params).toString();
       return api(`/dashboard/agent-performance${qs ? `?${qs}` : ""}`);
     },
+    userProgress: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/dashboard/user-progress${qs ? `?${qs}` : ""}`);
+    },
     dailyActivity: () => api("/dashboard/daily-activity"),
     dncReminder: () => api("/dashboard/dnc-reminder"),
     enquiryReminder: () => api("/dashboard/enquiry-reminder"),

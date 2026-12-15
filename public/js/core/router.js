@@ -1,5 +1,5 @@
 const VIEW_REGISTRY = {
-  agentDashboardView: { html: "/views/agent-dashboard.html?v=4", script: "/js/modules/agent-dashboard.js?v=3" },
+  agentDashboardView: { html: "/views/agent-dashboard.html?v=5", script: "/js/modules/agent-dashboard.js?v=4" },
   agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
   offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },

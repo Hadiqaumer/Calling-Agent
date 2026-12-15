@@ -49,7 +49,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Last 7 days</p>
+          <p class="eyebrow">Day-wise trend</p>
           <h3>Call activity</h3>
         </div>
       </div>
@@ -59,7 +59,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Last 7 days</p>
+          <p class="eyebrow">Recent days</p>
           <h3>Call outcomes</h3>
         </div>
       </div>
@@ -114,16 +114,25 @@
   <section class="panel manager-only-panel">
     <div class="panel-header">
       <div>
-        <p class="eyebrow">Team summary</p>
-        <h3>Agent Production</h3>
+        <p class="eyebrow">User progress</p>
+        <h3>Team Progress</h3>
       </div>
+      <label class="user-progress-period">Period
+        <select id="userProgressPeriod">
+          <option value="today">Today</option>
+          <option value="week" selected>Last 7 days</option>
+          <option value="month">Last 30 days</option>
+          <option value="all">All time</option>
+        </select>
+      </label>
     </div>
+    <p id="userProgressSummary" class="result-text"></p>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
+          <tr><th>#</th><th>Agent</th><th>Calls</th><th>Converted</th><th>Conv %</th><th>Contact %</th><th>Today / Goal</th><th>Active leads</th><th>Last active</th><th>Last 7 days</th></tr>
         </thead>
-        <tbody id="teamPerformanceTable"></tbody>
+        <tbody id="userProgressTable"></tbody>
       </table>
     </div>
   </section>

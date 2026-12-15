@@ -80,6 +80,152 @@ router.get("/agent-performance", requireRole("super_admin", "manager", "team_lea
   }
 });
 
+// User progress: per-agent calls/conversions/rates for a period (today /
+// last 7 days / last 30 days / all), with previous-period delta, today's
+// goal progress, active leads and a 7-day sparkline series per agent.
+// Managers/admins see the whole team; an agent only sees their own row.
+router.get("/user-progress", requireRole("super_admin", "manager", "team_leader", "auditor", "agent", "hr"), async (req, res) => {
+  try {
+    const user = req.user;
+    const period = ["today", "week", "month", "all"].includes(String(req.query.period || "")) ? String(req.query.period) : "week";
+    const branch_id = user.branch_id || req.query.branch_id;
+    const params = [period];
+    let userFilter = "";
+    if (user.role === "agent") {
+      params.push(user.id);
+      userFilter = `AND u.id = $${params.length}`;
+    }
+    if (branch_id) {
+      params.push(branch_id);
+      userFilter += ` AND u.branch_id = $${params.length}`;
+    }
+    const since7 = `(((NOW() AT TIME ZONE 'Asia/Karachi')::date - INTERVAL '6 days') AT TIME ZONE 'Asia/Karachi')`;
+    const [mainRes, dailyRes, leadsRes, goalsRes] = await Promise.all([
+      query(`
+        WITH bounds AS (
+          SELECT
+            CASE $1
+              WHEN 'today' THEN (((NOW() AT TIME ZONE 'Asia/Karachi')::date)) AT TIME ZONE 'Asia/Karachi'
+              WHEN 'all' THEN '-infinity'::timestamptz
+              WHEN 'month' THEN (((NOW() AT TIME ZONE 'Asia/Karachi')::date - INTERVAL '29 days')) AT TIME ZONE 'Asia/Karachi'
+              ELSE (((NOW() AT TIME ZONE 'Asia/Karachi')::date - INTERVAL '6 days')) AT TIME ZONE 'Asia/Karachi'
+            END AS pstart,
+            CASE $1 WHEN 'today' THEN 1 WHEN 'month' THEN 30 ELSE 7 END AS pdays,
+            (((NOW() AT TIME ZONE 'Asia/Karachi')::date)) AT TIME ZONE 'Asia/Karachi' AS today_start
+        )
+        SELECT u.id, u.name, u.branch_id, b.name AS branch_name,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart)::int AS calls,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart AND a.status = 'converted')::int AS converted,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart AND a.status = 'not_answered')::int AS not_answered,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart AND a.status = 'busy')::int AS busy,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart AND a.status = 'callback')::int AS callbacks,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart - (bounds.pdays * INTERVAL '1 day') AND a.created_at < bounds.pstart)::int AS prev_calls,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.pstart - (bounds.pdays * INTERVAL '1 day') AND a.created_at < bounds.pstart AND a.status = 'converted')::int AS prev_converted,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.today_start)::int AS today_calls,
+          COUNT(a.id) FILTER (WHERE a.created_at >= bounds.today_start AND a.status = 'converted')::int AS today_converted,
+          COALESCE(AVG(a.call_duration_seconds) FILTER (WHERE a.created_at >= bounds.pstart AND a.call_duration_seconds > 0), 0)::int AS avg_call_seconds,
+          MAX(a.created_at) AS last_active_at
+        FROM users u
+        LEFT JOIN branches b ON b.id = u.branch_id
+        CROSS JOIN bounds
+        LEFT JOIN attempts a ON a.user_id = u.id
+        WHERE u.role = 'agent' AND u.active = true ${userFilter}
+        GROUP BY u.id, u.name, u.branch_id, b.name
+        ORDER BY calls DESC, u.name ASC
+      `, params),
+      query(`
+        SELECT a.user_id, DATE(a.created_at AT TIME ZONE 'Asia/Karachi')::text AS day,
+               COUNT(*)::int AS calls,
+               COUNT(*) FILTER (WHERE a.status = 'converted')::int AS converted
+        FROM attempts a
+        WHERE a.created_at >= ${since7}
+        GROUP BY a.user_id, DATE(a.created_at AT TIME ZONE 'Asia/Karachi')
+      `),
+      query(`
+        SELECT assigned_to, COUNT(*)::int AS active_leads
+        FROM leads
+        WHERE assigned_to IS NOT NULL
+          AND status IN ('new','retry_scheduled','callback_scheduled','in_progress','locked')
+        GROUP BY assigned_to
+      `),
+      query("SELECT key, value FROM settings WHERE key LIKE 'agent_daily_call_goal:%'")
+    ]);
+
+    const karachiDayStrings = (count) => {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const base = new Date(`${today}T12:00:00Z`);
+      const days = [];
+      for (let i = count - 1; i >= 0; i--) {
+        days.push(new Date(base.getTime() - i * 86400000).toISOString().slice(0, 10));
+      }
+      return days;
+    };
+    const dayStrings = karachiDayStrings(7);
+    const dailyByUser = new Map();
+    dailyRes.rows.forEach(row => {
+      if (!dailyByUser.has(row.user_id)) dailyByUser.set(row.user_id, new Map());
+      dailyByUser.get(row.user_id).set(String(row.day).slice(0, 10), row);
+    });
+    const leadsByUser = new Map(leadsRes.rows.map(row => [row.assigned_to, row.active_leads]));
+    const goalByUser = new Map();
+    goalsRes.rows.forEach(row => {
+      const goal = Number(row.value);
+      if (Number.isSafeInteger(goal) && goal > 0) {
+        goalByUser.set(String(row.key).slice("agent_daily_call_goal:".length), goal);
+      }
+    });
+    const pct = (num, den) => den ? Math.round(num / den * 1000) / 10 : 0;
+
+    const users = mainRes.rows.map(row => {
+      const calls = row.calls || 0;
+      const converted = row.converted || 0;
+      const prevCalls = row.prev_calls || 0;
+      const perDay = dailyByUser.get(row.id);
+      return {
+        id: row.id,
+        name: row.name,
+        branchName: row.branch_name,
+        calls,
+        converted,
+        notAnswered: row.not_answered || 0,
+        busy: row.busy || 0,
+        callbacks: row.callbacks || 0,
+        conversionRate: pct(converted, calls),
+        contactRate: pct(calls - (row.not_answered || 0), calls),
+        prevCalls,
+        prevConverted: row.prev_converted || 0,
+        callsDeltaPct: period === "all" ? null : (prevCalls ? Math.round((calls - prevCalls) / prevCalls * 1000) / 10 : null),
+        todayCalls: row.today_calls || 0,
+        todayConverted: row.today_converted || 0,
+        dailyGoal: goalByUser.get(row.id) || null,
+        activeLeads: leadsByUser.get(row.id) || 0,
+        avgCallSeconds: row.avg_call_seconds || 0,
+        lastActiveAt: row.last_active_at,
+        daily: dayStrings.map(day => {
+          const entry = perDay ? perDay.get(day) : null;
+          return { day, calls: entry ? entry.calls : 0, converted: entry ? entry.converted : 0 };
+        })
+      };
+    });
+    const totalCalls = users.reduce((sum, u) => sum + u.calls, 0);
+    const totalConverted = users.reduce((sum, u) => sum + u.converted, 0);
+
+    res.json({
+      period,
+      summary: {
+        agents: users.length,
+        calls: totalCalls,
+        converted: totalConverted,
+        conversionRate: pct(totalConverted, totalCalls),
+        workingToday: users.filter(u => u.todayCalls > 0).length
+      },
+      users
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get("/my-overview", requireRole("agent"), async (req, res) => {
   try {
     const userId = req.user.id;
