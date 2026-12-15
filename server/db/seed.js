@@ -50,8 +50,12 @@ async function seed() {
 
     for (const u of defaultUsers) {
       if (isProd) {
-        u.password = crypto.randomBytes(9).toString("base64url");
-        generated.push(`${u.email}  ${u.password}`);
+        if (u.role === "super_admin" && process.env.ADMIN_PASSWORD) {
+          u.password = process.env.ADMIN_PASSWORD;
+        } else {
+          u.password = crypto.randomBytes(9).toString("base64url");
+          generated.push(`${u.email}  ${u.password}`);
+        }
       }
       const hash = await bcrypt.hash(u.password, config.bcrypt.rounds);
       await query(
