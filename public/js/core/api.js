@@ -115,7 +115,8 @@ const API = {
       if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
       return data;
     },
-    exportFiltered: (params) => API.export.entity("campaigns", params)
+    exportFiltered: (params) => API.export.entity("campaigns", params),
+    leads: (id, params = {}) => api(`/campaigns/${encodeURIComponent(id)}/leads?${new URLSearchParams(params).toString()}`)
   },
   leads: {
     list: (params) => {

@@ -1,43 +1,97 @@
 <section id="campaignsView" class="view">
-  <section class="panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Campaigns</p>
-        <h3>Campaign Management</h3>
-        <p class="result-text">Filters lagao, phir table mein wohi campaigns dikhengi — aur Export bhi unhi filters ke saath hoga.</p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="primary" id="addCampaignBtn2">Add Campaign</button>
-        <button id="btnExportCampaigns2">Export (Filtered)</button>
-      </div>
-    </div>
+  <style>
+    .campaigns-split{display:grid;grid-template-columns:minmax(0,2fr) minmax(330px,1fr);gap:16px;align-items:start}
+    @media(max-width:960px){.campaigns-split{grid-template-columns:1fr}}
+    .campaign-row2{cursor:pointer}
+    .campaign-row2.selected2 td{background:#eef4ff}
+  </style>
 
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-      <input type="search" id="campaignSearch2" placeholder="Search campaign name..." autocomplete="off" style="flex:1 1 200px;">
-      <select id="campaignStatusFilter2" style="flex:0 1 160px;">
-        <option value="">Sab Status</option>
-        <option value="active">Active</option>
-        <option value="paused">Paused</option>
-        <option value="archived">Archived</option>
-      </select>
-      <select id="campaignBranchFilter2" style="flex:0 1 200px;">
-        <option value="">Sab Branches</option>
-      </select>
-      <label class="field" style="flex:0 1 150px;margin:0;"><span>From</span><input type="date" id="campaignDateFrom2"></label>
-      <label class="field" style="flex:0 1 150px;margin:0;"><span>To</span><input type="date" id="campaignDateTo2"></label>
-      <button type="button" id="campaignResetFilters2">Reset Filters</button>
-    </div>
+  <div class="campaigns-split">
+    <!-- LEFT: selected campaign ke andar ka data (leads) -->
+    <section class="panel" id="campaignDetailPanel2">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Campaign ke andar ka Data</p>
+          <h3 id="campaignDetailTitle2">Koi campaign select karo</h3>
+          <p class="result-text" id="campaignDetailMeta2">Right side se kisi sheet/campaign par click karo — us ke andar ki saari leads yahan dikhengi.</p>
+        </div>
+        <button id="btnExportCampaignLeads2">Is Campaign ki Leads Export</button>
+      </div>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
-        </thead>
-        <tbody id="campaignTable2"></tbody>
-      </table>
-    </div>
-    <p class="result-text" id="campaignTableStatus2" style="margin-top:8px;"></p>
-  </section>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <input type="search" id="campaignLeadSearch2" placeholder="Is campaign mein phone/name search..." autocomplete="off" style="flex:1 1 200px;">
+        <select id="campaignLeadStatus2" style="flex:0 1 170px;">
+          <option value="">Sab Status</option>
+          <option value="new">New</option>
+          <option value="locked">Locked</option>
+          <option value="in_progress">In Progress</option>
+          <option value="converted">Converted</option>
+          <option value="closed">Closed</option>
+          <option value="interested">Interested</option>
+          <option value="retry_scheduled">Retry Scheduled</option>
+          <option value="callback_scheduled">Callback Scheduled</option>
+          <option value="do_not_call">Do Not Call</option>
+          <option value="invalid">Invalid</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Phone</th><th>Name</th><th>City</th><th>Status</th><th>Assigned Agent</th><th>Attempts</th><th>Created</th></tr>
+          </thead>
+          <tbody id="campaignLeadsTable2"></tbody>
+        </table>
+      </div>
+
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+        <button type="button" id="campaignLeadsPrev2">← Prev</button>
+        <span class="result-text" id="campaignLeadsPageStatus2"></span>
+        <button type="button" id="campaignLeadsNext2">Next →</button>
+      </div>
+    </section>
+
+    <!-- RIGHT: uploaded sheets / campaigns ki list -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Campaigns / Sheets</p>
+          <h3>Campaign Management</h3>
+          <p class="result-text">Sheet par click karo — andar ka data left side par khul jayega.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="primary" id="addCampaignBtn2">Add</button>
+          <button id="btnExportCampaigns2">Export</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <input type="search" id="campaignSearch2" placeholder="Search campaign name..." autocomplete="off" style="flex:1 1 160px;">
+        <select id="campaignStatusFilter2" style="flex:0 1 130px;">
+          <option value="">Sab Status</option>
+          <option value="active">Active</option>
+          <option value="paused">Paused</option>
+          <option value="archived">Archived</option>
+        </select>
+        <select id="campaignBranchFilter2" style="flex:1 1 140px;">
+          <option value="">Sab Branches</option>
+        </select>
+        <label class="field" style="flex:1 1 120px;margin:0;"><span>From</span><input type="date" id="campaignDateFrom2"></label>
+        <label class="field" style="flex:1 1 120px;margin:0;"><span>To</span><input type="date" id="campaignDateTo2"></label>
+        <button type="button" id="campaignResetFilters2">Reset</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Status</th><th>Leads</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="campaignTable2"></tbody>
+        </table>
+      </div>
+      <p class="result-text" id="campaignTableStatus2" style="margin-top:8px;"></p>
+    </section>
+  </div>
 
   <section class="panel" id="campaignImportPanel2">
     <div class="panel-header">

@@ -3,6 +3,7 @@ const multer = require("multer");
 const XLSX = require("xlsx");
 const { query } = require("../db/postgres");
 const { authenticate, requirePermission } = require("../middleware/auth");
+const { hasPermission } = require("../utils/permissions");
 const router = express.Router();
 
 const importUpload = multer({
@@ -42,10 +43,87 @@ router.get("/", async (req, res) => {
     }
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const { rows } = await query(
-      `SELECT c.*, b.name as branch_name FROM campaigns c LEFT JOIN branches b ON c.branch_id = b.id ${where} ORDER BY c.created_at DESC`,
+      `SELECT c.*, b.name as branch_name, COALESCE(lc.cnt, 0)::int as lead_count
+       FROM campaigns c
+       LEFT JOIN branches b ON c.branch_id = b.id
+       LEFT JOIN (SELECT campaign_id, COUNT(*)::int AS cnt FROM leads WHERE campaign_id IS NOT NULL GROUP BY campaign_id) lc ON lc.campaign_id = c.id
+       ${where} ORDER BY c.created_at DESC`,
       params
     );
     res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const leadStatuses = new Set(["new", "locked", "retry_scheduled", "callback_scheduled", "in_progress", "converted", "closed", "do_not_call", "invalid", "interested"]);
+
+function canViewCampaignLeads(req, res, next) {
+  if (req.user.role === "super_admin" || hasPermission(req.user, "view_data") || hasPermission(req.user, "manage_campaigns") || hasPermission(req.user, "export_campaigns") || hasPermission(req.user, "import_campaigns")) {
+    return next();
+  }
+  return res.status(403).json({ error: "Permission denied: campaign leads dekhne ki ijazat nahi" });
+}
+
+router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
+  const campaignId = req.params.id;
+  if (!uuidPattern.test(campaignId)) return res.status(400).json({ error: "Invalid campaign id" });
+
+  const page = Math.max(1, parseInt(req.query.page || "1", 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || "20", 10) || 20));
+  const search = String(req.query.search || "").trim();
+  const status = String(req.query.status || "").trim();
+
+  try {
+    const { rows: campRows } = await query(
+      `SELECT c.id, c.name, c.status, c.branch_id, c.created_at, b.name AS branch_name,
+              (SELECT COUNT(*)::int FROM leads l0 WHERE l0.campaign_id = c.id) AS lead_count
+       FROM campaigns c LEFT JOIN branches b ON b.id = c.branch_id WHERE c.id = $1`,
+      [campaignId]
+    );
+    if (!campRows.length) return res.status(404).json({ error: "Campaign not found" });
+    const campaign = campRows[0];
+
+    const conditions = ["l.campaign_id = $1"];
+    const params = [campaignId];
+
+    if (req.user.role === "agent") {
+      params.push(req.user.id, req.user.id);
+      conditions.push(`(l.assigned_to = $${params.length - 1} OR l.locked_by = $${params.length})`);
+    } else if (["manager", "team_leader", "auditor"].includes(req.user.role) && req.user.branch_id) {
+      params.push(req.user.branch_id);
+      conditions.push(`l.branch_id = $${params.length}`);
+    }
+
+    if (status && leadStatuses.has(status)) {
+      params.push(status);
+      conditions.push(`l.status = $${params.length}`);
+    }
+    if (search) {
+      params.push(`%${search}%`);
+      conditions.push(`(l.phone ILIKE $${params.length} OR l.name ILIKE $${params.length} OR l.email ILIKE $${params.length} OR l.city ILIKE $${params.length})`);
+    }
+
+    const where = conditions.join(" AND ");
+    const joins = `FROM leads l
+      LEFT JOIN users u ON u.id = l.assigned_to
+      LEFT JOIN branches b2 ON b2.id = l.branch_id`;
+
+    const countRes = await query(`SELECT COUNT(*)::int AS total ${joins} WHERE ${where}`, params);
+    const total = countRes.rows[0].total;
+
+    const dataParams = [...params, limit, (page - 1) * limit];
+    const { rows } = await query(
+      `SELECT l.id, l.phone, l.name, l.email, l.city, l.source, l.status, l.attempts, l.last_note,
+              l.already_package, l.assigned_to, l.created_at, l.updated_at, l.campaign_id,
+              u.name AS assigned_name, b2.name AS branch_name
+       ${joins} WHERE ${where}
+       ORDER BY l.created_at DESC, l.id
+       LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
+      dataParams
+    );
+
+    res.json({ campaign, rows, total, page, limit });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
