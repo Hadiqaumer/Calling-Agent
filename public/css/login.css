@@ -35,8 +35,10 @@
   max-width: 420px;
 }
 
-.login-card .brand { justify-content: center; margin-bottom: 28px; }
-.login-card .brand-mark { background: linear-gradient(135deg, #8b5fcf 0%, #7347b8 100%); color: #fff; }
+.login-card .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin-bottom: 28px; }
+.login-card .brand-mark { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 12px; flex: 0 0 auto; background: linear-gradient(135deg, #8b5fcf 0%, #7347b8 100%); color: #fff; }
+.login-card .brand-logo-mark { background: #fff; padding: 6px; box-sizing: border-box; border: 1px solid #e6e2f8; }
+.login-card .brand-logo-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .login-card h1 { text-align: center; font-size: 26px; color: var(--ink); }
 .login-card .field { margin-bottom: 18px; }
 .login-card .field input { padding: 13px 14px; }

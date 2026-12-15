@@ -1,5 +1,5 @@
 const VIEW_REGISTRY = {
-  agentDashboardView: { html: "/views/agent-dashboard.html?v=3", script: "/js/modules/agent-dashboard.js?v=3" },
+  agentDashboardView: { html: "/views/agent-dashboard.html?v=4", script: "/js/modules/agent-dashboard.js?v=3" },
   agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
   offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
@@ -173,6 +173,6 @@ document.querySelectorAll(".nav-button").forEach(btn => {
     }
   } catch (e) {
     console.error("App init failed:", e);
-    document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;
+    document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><img src="/images/Tech1.webp" alt="Tech Twist Lead Guard" style="height:72px;width:auto;object-fit:contain;margin-bottom:12px;"><br><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;
   }
 })();
