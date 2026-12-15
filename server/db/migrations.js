@@ -820,6 +820,18 @@ const migrations = [
     name: "add_user_permissions",
     sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}'::jsonb;`
   },
+  {
+    id: 57,
+    name: "speed_indexes",
+    sql: `CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    CREATE INDEX IF NOT EXISTS idx_locations_building_trgm ON locations USING gin (building gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_zone_name_trgm ON locations USING gin (zone_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_full_address_trgm ON locations USING gin (full_address gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_package_trgm ON locations USING gin (package gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_emirate_trgm ON locations USING gin (emirate gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_area_name_trgm ON locations USING gin (area_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_locations_search_trgm ON locations USING gin ((COALESCE(building::text, '') || ' ' || COALESCE(full_address::text, '') || ' ' || COALESCE(area_name::text, '') || ' ' || COALESCE(zone_name::text, '') || ' ' || COALESCE(sub_zone::text, '') || ' ' || COALESCE(zone_type::text, '') || ' ' || COALESCE(area_type::text, '') || ' ' || COALESCE(package::text, '') || ' ' || COALESCE(emirate::text, '') || ' ' || COALESCE(country::text, '') || ' ' || COALESCE(postal_code::text, '') || ' ' || COALESCE(ga_id::text, '') || ' ' || COALESCE(cid::text, '') || ' ' || COALESCE(zone_id::text, '') || ' ' || COALESCE(retail_4_regions::text, '') || ' ' || COALESCE(retail_16_areas::text, '')) gin_trgm_ops);`
+  },
 ];
 
 async function runMigrations() {

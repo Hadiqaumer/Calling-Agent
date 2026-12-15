@@ -160,23 +160,23 @@ async function listCampaignLeads(req, res) {
       LEFT JOIN users u ON u.id = l.assigned_to
       LEFT JOIN branches b2 ON b2.id = l.branch_id`;
 
-    const countRes = await query(`SELECT COUNT(*)::int AS total ${joins} WHERE ${where}`, params);
-    const total = countRes.rows[0].total;
-
     const dataParams = [...params, limit, (page - 1) * limit];
-    const { rows } = await query(
-      `SELECT l.id, l.phone, l.name, l.email, l.city, l.source, l.status, l.attempts, l.last_note,
-              l.already_package, l.assigned_to, l.created_at, l.updated_at, l.campaign_id, c.name AS campaign_name,
-              u.name AS assigned_name, b2.name AS branch_name
-       ${joins} WHERE ${where}
-       ORDER BY l.created_at DESC, l.id
-       LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
-      dataParams
-    );
-
-    const { rows: agents } = await query(
-      "SELECT id, name FROM users WHERE role = 'agent' AND active = true ORDER BY name ASC"
-    );
+    const [countRes, dataRes, agentsRes] = await Promise.all([
+      query(`SELECT COUNT(*)::int AS total ${joins} WHERE ${where}`, params),
+      query(
+        `SELECT l.id, l.phone, l.name, l.email, l.city, l.source, l.status, l.attempts, l.last_note,
+                l.already_package, l.assigned_to, l.created_at, l.updated_at, l.campaign_id, c.name AS campaign_name,
+                u.name AS assigned_name, b2.name AS branch_name
+         ${joins} WHERE ${where}
+         ORDER BY l.created_at DESC, l.id
+         LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
+        dataParams
+      ),
+      query("SELECT id, name FROM users WHERE role = 'agent' AND active = true ORDER BY name ASC")
+    ]);
+    const total = countRes.rows[0].total;
+    const rows = dataRes.rows;
+    const agents = agentsRes.rows;
 
     res.json({ campaign, rows, total, page, limit, agents });
   } catch (err) {
