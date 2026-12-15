@@ -79,12 +79,12 @@ async function loadManagerStats() {
     ]);
 
     renderMetricGrid("#managerMetrics", [
-      ["Total Leads", stats.totalLeads],
-      ["Pending", stats.pendingLeads],
-      ["Locked", stats.lockedLeads],
-      ["Converted", stats.convertedLeads],
-      ["Closed", stats.closedLeads],
-      ["Agents", stats.activeAgents]
+      { label: "Total Leads", value: stats.totalLeads, tone: "blue", icon: "list" },
+      { label: "Pending", value: stats.pendingLeads, tone: "amber", icon: "clock" },
+      { label: "Locked", value: stats.lockedLeads, tone: "violet", icon: "lock" },
+      { label: "Converted", value: stats.convertedLeads, tone: "green", icon: "check" },
+      { label: "Closed", value: stats.closedLeads, tone: "slate", icon: "archive" },
+      { label: "Agents", value: stats.activeAgents, tone: "teal", icon: "users" }
     ]);
 
     document.querySelector("#agentTable").innerHTML = agents.map(a => `

@@ -54,8 +54,9 @@ function renderUserProgress(progressData) {
     const delta = u.callsDeltaPct === null || u.callsDeltaPct === undefined
       ? `<span class="user-progress-delta flat">—</span>`
       : `<span class="user-progress-delta ${u.callsDeltaPct > 0 ? "up" : u.callsDeltaPct < 0 ? "down" : "flat"}">${u.callsDeltaPct > 0 ? "+" : ""}${u.callsDeltaPct}% vs prev</span>`;
+    const goalMet = u.dailyGoal && todayCalls >= u.dailyGoal;
     const goalCell = u.dailyGoal
-      ? `${todayCalls} / ${u.dailyGoal}<div class="user-progress-goal-track"><div class="user-progress-goal-fill" style="width:${Math.min(100, Math.round(todayCalls / u.dailyGoal * 100))}%"></div></div>`
+      ? `${todayCalls} / ${u.dailyGoal}<div class="user-progress-goal-track"><div class="user-progress-goal-fill" style="width:${Math.min(100, Math.round(todayCalls / u.dailyGoal * 100))}%"></div></div>${goalMet ? `<span class="user-progress-delta up">Goal complete</span>` : ""}`
       : `${todayCalls} <span class="user-progress-delta flat">(goal set nahi)</span>`;
     const daily = u.daily || [];
     const maxDayCalls = Math.max(1, ...daily.map(d => agentDashboardCount(d.calls)));
@@ -63,14 +64,18 @@ function renderUserProgress(progressData) {
     const lastActive = u.lastActiveAt
       ? agentDashboardDate(u.lastActiveAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
       : "Never";
+    const convRate = Number(u.conversionRate) || 0;
+    const contactRate = Number(u.contactRate) || 0;
+    const convClass = convRate >= 10 ? "rate-good" : convRate > 0 ? "rate-mid" : "rate-zero";
+    const contactClass = contactRate >= 90 ? "rate-good" : contactRate >= 50 ? "rate-mid" : (calls > 0 ? "rate-bad" : "rate-zero");
     return `
       <tr>
-        <td class="user-progress-rank">${index + 1}</td>
+        <td><span class="user-progress-rank rank-${index + 1}">${index + 1}</span></td>
         <td><strong>${escapeHtml(u.name || "Agent")}</strong>${u.branchName ? `<br><small>${escapeHtml(u.branchName)}</small>` : ""}</td>
         <td>${calls}<br>${delta}</td>
         <td>${converted}<br><small>prev ${agentDashboardCount(u.prevConverted)}</small></td>
-        <td>${u.conversionRate || 0}%</td>
-        <td>${u.contactRate || 0}%</td>
+        <td><span class="user-progress-rate ${convClass}">${convRate}%</span></td>
+        <td><span class="user-progress-rate ${contactClass}">${contactRate}%</span></td>
         <td>${goalCell}</td>
         <td>${agentDashboardCount(u.activeLeads)}</td>
         <td>${escapeHtml(lastActive)}</td>
@@ -106,13 +111,13 @@ async function loadTeamDashboard() {
     ]);
 
     renderMetricGrid("#agentDashboardMetrics", [
-      ["Total Leads", agentDashboardCount(stats.totalLeads)],
-      ["Pending", agentDashboardCount(stats.pendingLeads)],
-      ["Locked", agentDashboardCount(stats.lockedLeads)],
-      ["Converted", agentDashboardCount(stats.convertedLeads)],
-      ["Closed", agentDashboardCount(stats.closedLeads)],
-      ["Active Agents", agentDashboardCount(stats.activeAgents)],
-      ["Open Alerts", agentDashboardCount(stats.openAlerts)]
+      { label: "Total Leads", value: agentDashboardCount(stats.totalLeads), tone: "blue", icon: "list" },
+      { label: "Pending", value: agentDashboardCount(stats.pendingLeads), tone: "amber", icon: "clock" },
+      { label: "Locked", value: agentDashboardCount(stats.lockedLeads), tone: "violet", icon: "lock" },
+      { label: "Converted", value: agentDashboardCount(stats.convertedLeads), tone: "green", icon: "check" },
+      { label: "Closed", value: agentDashboardCount(stats.closedLeads), tone: "slate", icon: "archive" },
+      { label: "Active Agents", value: agentDashboardCount(stats.activeAgents), tone: "teal", icon: "users" },
+      { label: "Open Alerts", value: agentDashboardCount(stats.openAlerts), tone: "red", icon: "alert" }
     ]);
 
     const byDay = new Map();
@@ -411,15 +416,15 @@ async function loadAgentDashboard() {
     const conversionRate7Days = calls7Days ? `${Math.round(converted7Days / calls7Days * 100)}%` : "0%";
 
     renderMetricGrid("#agentDashboardMetrics", [
-      ["Calls today", callsToday],
-      ["Converted today", convertedToday],
-      ["Conversion rate today", conversionRate],
-      ["Calls (7 days)", calls7Days],
-      ["Conv rate (7 days)", conversionRate7Days],
-      ["Average call duration", agentDashboardDuration(summary.average_call_seconds_today)],
-      ["Callbacks due", callbackDue],
-      ["Retries ready", retries.length],
-      ["Active assigned leads", agentDashboardCount(overview.activeLeads)]
+      { label: "Calls today", value: callsToday, tone: "blue", icon: "phone" },
+      { label: "Converted today", value: convertedToday, tone: "green", icon: "check" },
+      { label: "Conversion rate today", value: conversionRate, tone: "teal", icon: "trending" },
+      { label: "Calls (7 days)", value: calls7Days, tone: "indigo", icon: "phone" },
+      { label: "Conv rate (7 days)", value: conversionRate7Days, tone: "teal", icon: "percent" },
+      { label: "Average call duration", value: agentDashboardDuration(summary.average_call_seconds_today), tone: "slate", icon: "clock" },
+      { label: "Callbacks due", value: callbackDue, tone: "amber", icon: "phone" },
+      { label: "Retries ready", value: retries.length, tone: "orange", icon: "refresh" },
+      { label: "Active assigned leads", value: agentDashboardCount(overview.activeLeads), tone: "blue", icon: "inbox" }
     ]);
     renderAgentDailyGoal(goalData.dailyCallGoal, callsToday);
     renderAgentWeeklyComparison(overview.weeklyComparison || []);

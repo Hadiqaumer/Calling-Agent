@@ -1,5 +1,5 @@
 const VIEW_REGISTRY = {
-  agentDashboardView: { html: "/views/agent-dashboard.html?v=5", script: "/js/modules/agent-dashboard.js?v=4" },
+  agentDashboardView: { html: "/views/agent-dashboard.html?v=5", script: "/js/modules/agent-dashboard.js?v=5" },
   agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
   offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
@@ -9,7 +9,7 @@ const VIEW_REGISTRY = {
   notesView: { html: "/views/notes.html?v=1", script: "/js/modules/notes.js?v=1" },
   remindersView: { html: "/views/reminders.html?v=1", script: "/js/modules/personal-reminders.js?v=1" },
   scriptsView: { html: "/views/scripts.html?v=1", script: "/js/modules/scripts.js?v=1" },
-  managerView: { html: "/views/manager.html?v=6", script: "/js/modules/manager.js?v=6" },
+  managerView: { html: "/views/manager.html?v=6", script: "/js/modules/manager.js?v=7" },
   duplicateAccessView: { html: "/views/duplicate-access.html?v=1", script: "/js/modules/duplicate-access.js?v=1" },
   reportsView: { html: "/views/reports.html?v=6", script: "/js/modules/reports.js?v=6" },
   settingsView: { html: "/views/agent-settings.html?v=1", script: "/js/modules/agent-settings.js?v=1" },

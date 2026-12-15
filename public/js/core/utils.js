@@ -121,12 +121,37 @@ function togglePasswordVisibility(inputId, btnId) {
   });
 }
 
+const METRIC_ICON_PATHS = {
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  trending: '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
+};
+const METRIC_ICONS = Object.fromEntries(Object.entries(METRIC_ICON_PATHS).map(([name, paths]) => [
+  name,
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+]));
+
 function renderMetricGrid(selector, items) {
   const el = document.querySelector(selector);
   if (!el) return;
-  el.innerHTML = items.map(([label, value]) =>
-    `<div class="metric"><strong>${value}</strong><span>${escapeHtml(label)}</span></div>`
-  ).join("");
+  el.innerHTML = items.map(item => {
+    const isObject = item && typeof item === "object" && !Array.isArray(item);
+    const label = isObject ? item.label : item[0];
+    const value = isObject ? item.value : item[1];
+    const tone = isObject ? item.tone : item[2];
+    const icon = isObject ? item.icon : item[3];
+    const iconSvg = icon && METRIC_ICONS[icon] ? METRIC_ICONS[icon] : "";
+    return `<div class="metric${tone ? ` tone tone-${tone}` : ""}">${iconSvg ? `<span class="metric-icon">${iconSvg}</span>` : ""}<strong>${value}</strong><span class="metric-label">${escapeHtml(label)}</span></div>`;
+  }).join("");
 }
 
 function renderPagination(selector, page, totalPages, callback) {

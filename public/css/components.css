@@ -91,6 +91,21 @@
 .metric strong { display: block; font-size: 26px; }
 .metric span { color: var(--muted); font-size: 13px; }
 
+.metric.tone { border-top: 3px solid var(--tone); background: linear-gradient(180deg, var(--tone-soft), #ffffff); }
+.metric.tone strong { color: var(--tone); }
+.metric.tone .metric-label { font-weight: 600; color: #57606e; }
+.metric-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin-bottom: 10px; border-radius: 9px; background: var(--tone-soft); color: var(--tone); }
+.metric-icon svg { width: 19px; height: 19px; }
+.metric.tone-blue { --tone: #2563eb; --tone-soft: #e3ecfd; }
+.metric.tone-amber { --tone: #b45309; --tone-soft: #fdf0dd; }
+.metric.tone-violet { --tone: #6d28d9; --tone-soft: #efe8fd; }
+.metric.tone-green { --tone: #15803d; --tone-soft: #e2f4e8; }
+.metric.tone-slate { --tone: #475569; --tone-soft: #e8edf2; }
+.metric.tone-teal { --tone: #0f766e; --tone-soft: #dcf3f0; }
+.metric.tone-red { --tone: #b91c1c; --tone-soft: #fde3e1; }
+.metric.tone-indigo { --tone: #4338ca; --tone-soft: #e4e6fb; }
+.metric.tone-orange { --tone: #c2410c; --tone-soft: #fdeadd; }
+
 .rules-list, .roadmap {
   display: grid;
   gap: 10px;
@@ -1307,7 +1322,15 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .agent-goal-form input { min-width: 0; width: 100%; }
 .user-progress-period { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .user-progress-period select { padding: 6px 8px; }
-.user-progress-rank { font-weight: 700; }
+.user-progress-rank { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: #eef1f5; color: #57606e; font-weight: 700; font-size: 13px; }
+.user-progress-rank.rank-1 { background: #fef3c7; color: #92400e; }
+.user-progress-rank.rank-2 { background: #e8edf2; color: #475569; }
+.user-progress-rank.rank-3 { background: #fdeadd; color: #9a3412; }
+.user-progress-rate { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.user-progress-rate.rate-good { background: #e2f4e8; color: #15803d; }
+.user-progress-rate.rate-mid { background: #e3ecfd; color: #2563eb; }
+.user-progress-rate.rate-bad { background: #fde3e1; color: #b91c1c; }
+.user-progress-rate.rate-zero { background: #eef1f5; color: #8a94a6; }
 .user-progress-delta { font-size: 12px; }
 .user-progress-delta.up { color: #2f8a5d; font-weight: 700; }
 .user-progress-delta.down { color: #b42318; font-weight: 700; }
