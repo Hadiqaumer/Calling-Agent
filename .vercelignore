@@ -1,0 +1,14 @@
+node_modules
+backups
+logs
+data
+*.log
+*.exe
+*.zip
+tmp_*.js
+srv_check.txt
+mig_check.txt
+syntax_check.txt
+.env
+.env.local
+.git

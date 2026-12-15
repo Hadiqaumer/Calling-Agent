@@ -49,6 +49,21 @@ const cron = require("node-cron");
 const app = express();
 let server;
 
+const isServerless = Boolean(process.env.VERCEL);
+let initPromise = null;
+function ensureInitialized() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await runMigrations();
+      await seed();
+    })().catch(err => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
 // Security middleware
 app.use(helmet({
   contentSecurityPolicy: {
@@ -118,6 +133,18 @@ app.use("/api/auth/login", authLimiter);
 app.use("/api/auth/forgot-password", authLimiter);
 app.use("/api", checkIpWhitelist);
 
+app.use(async (req, res, next) => {
+  if (req.path.startsWith("/api")) {
+    try {
+      await ensureInitialized();
+    } catch (err) {
+      console.error("Database initialization failed:", err);
+      return next(err);
+    }
+  }
+  next();
+});
+
 // API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
@@ -174,12 +201,11 @@ app.use((err, req, res, next) => {
 });
 
 async function start() {
-  await runMigrations();
-  await seed();
-  scheduleBackups();
+  await ensureInitialized();
+  if (!isServerless) scheduleBackups();
 
   // Schedule EOD email report
-  if (config.email.enabled) {
+  if (!isServerless && config.email.enabled) {
     cron.schedule(config.email.eodCron, () => {
       console.log("[Cron] Running daily sheet email...");
       sendEodReport();
@@ -255,6 +281,7 @@ async function start() {
 
 // Graceful shutdown
 process.on("SIGTERM", () => {
+  if (!server) return;
   console.log("SIGTERM received, shutting down gracefully...");
   server.close(() => {
     console.log("Server closed.");
@@ -263,6 +290,7 @@ process.on("SIGTERM", () => {
 });
 
 process.on("SIGINT", () => {
+  if (!server) return;
   console.log("SIGINT received, shutting down gracefully...");
   server.close(() => {
     console.log("Server closed.");
@@ -270,7 +298,11 @@ process.on("SIGINT", () => {
   });
 });
 
-start().catch(err => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+module.exports = app;
+
+if (require.main === module) {
+  start().catch(err => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}
