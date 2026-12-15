@@ -33,6 +33,9 @@
           <option value="do_not_call">Do Not Call</option>
           <option value="invalid">Invalid</option>
         </select>
+        <label class="field" style="flex:0 1 150px;margin:0;"><span>Date From</span><input type="date" id="campaignLeadDateFrom2"></label>
+        <label class="field" style="flex:0 1 150px;margin:0;"><span>Date To</span><input type="date" id="campaignLeadDateTo2"></label>
+        <button type="button" id="campaignLeadReset2">Reset</button>
       </div>
 
       <div class="table-wrap">
@@ -61,23 +64,13 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="primary" id="addCampaignBtn2">Add</button>
-          <button id="btnExportCampaigns2">Export</button>
         </div>
       </div>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-        <input type="search" id="campaignSearch2" placeholder="Search campaign name..." autocomplete="off" style="flex:1 1 160px;">
-        <select id="campaignStatusFilter2" style="flex:0 1 130px;">
-          <option value="">Sab Status</option>
-          <option value="active">Active</option>
-          <option value="paused">Paused</option>
-          <option value="archived">Archived</option>
-        </select>
-        <select id="campaignBranchFilter2" style="flex:1 1 140px;">
-          <option value="">Sab Branches</option>
-        </select>
-        <label class="field" style="flex:1 1 120px;margin:0;"><span>From</span><input type="date" id="campaignDateFrom2"></label>
-        <label class="field" style="flex:1 1 120px;margin:0;"><span>To</span><input type="date" id="campaignDateTo2"></label>
+        <input type="search" id="campaignSearch2" placeholder="Search campaign name..." autocomplete="off" style="flex:1 1 180px;">
+        <label class="field" style="flex:1 1 130px;margin:0;"><span>From</span><input type="date" id="campaignDateFrom2"></label>
+        <label class="field" style="flex:1 1 130px;margin:0;"><span>To</span><input type="date" id="campaignDateTo2"></label>
         <button type="button" id="campaignResetFilters2">Reset</button>
       </div>
 

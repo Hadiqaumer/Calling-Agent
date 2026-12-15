@@ -73,6 +73,9 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || "20", 10) || 20));
   const search = String(req.query.search || "").trim();
   const status = String(req.query.status || "").trim();
+  const dateFrom = String(req.query.date_from || "").trim();
+  const dateTo = String(req.query.date_to || "").trim();
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
   try {
     const { rows: campRows } = await query(
@@ -102,6 +105,14 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
     if (search) {
       params.push(`%${search}%`);
       conditions.push(`(l.phone ILIKE $${params.length} OR l.name ILIKE $${params.length} OR l.email ILIKE $${params.length} OR l.city ILIKE $${params.length})`);
+    }
+    if (dateFrom && datePattern.test(dateFrom)) {
+      params.push(dateFrom);
+      conditions.push(`l.created_at >= $${params.length}::date`);
+    }
+    if (dateTo && datePattern.test(dateTo)) {
+      params.push(dateTo);
+      conditions.push(`l.created_at < ($${params.length}::date + INTERVAL '1 day')`);
     }
 
     const where = conditions.join(" AND ");

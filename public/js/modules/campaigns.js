@@ -7,13 +7,9 @@ const campaignLeadsLimit2 = 20;
 function currentCampaignFilters2() {
   const params = {};
   const search = document.querySelector("#campaignSearch2")?.value?.trim();
-  const status = document.querySelector("#campaignStatusFilter2")?.value || "";
-  const branchId = document.querySelector("#campaignBranchFilter2")?.value || "";
   const dateFrom = document.querySelector("#campaignDateFrom2")?.value || "";
   const dateTo = document.querySelector("#campaignDateTo2")?.value || "";
   if (search) params.search = search;
-  if (status) params.status = status;
-  if (branchId) params.branch_id = branchId;
   if (dateFrom) params.date_from = dateFrom;
   if (dateTo) params.date_to = dateTo;
   return params;
@@ -92,8 +88,12 @@ async function loadCampaignLeads2() {
     const params = { page: campaignLeadsPage2, limit: campaignLeadsLimit2 };
     const search = document.querySelector("#campaignLeadSearch2")?.value?.trim();
     const status = document.querySelector("#campaignLeadStatus2")?.value || "";
+    const dateFrom = document.querySelector("#campaignLeadDateFrom2")?.value || "";
+    const dateTo = document.querySelector("#campaignLeadDateTo2")?.value || "";
     if (search) params.search = search;
     if (status) params.status = status;
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
 
     const data = await API.campaigns.leads(selectedCampaign2.id, params);
     campaignLeadsTotal2 = data.total || 0;
@@ -139,8 +139,12 @@ function selectCampaign2(id) {
   campaignLeadsTotal2 = 0;
   const searchEl = document.querySelector("#campaignLeadSearch2");
   const statusEl = document.querySelector("#campaignLeadStatus2");
+  const leadFromEl = document.querySelector("#campaignLeadDateFrom2");
+  const leadToEl = document.querySelector("#campaignLeadDateTo2");
   if (searchEl) searchEl.value = "";
   if (statusEl) statusEl.value = "";
+  if (leadFromEl) leadFromEl.value = "";
+  if (leadToEl) leadToEl.value = "";
   renderCampaignDetailHeader2();
   renderCampaigns2();
   loadCampaignLeads2();
@@ -201,8 +205,12 @@ async function downloadCampaignLeadsExport2() {
     const params = { campaign_id: selectedCampaign2.id };
     const search = document.querySelector("#campaignLeadSearch2")?.value?.trim();
     const status = document.querySelector("#campaignLeadStatus2")?.value || "";
+    const dateFrom = document.querySelector("#campaignLeadDateFrom2")?.value || "";
+    const dateTo = document.querySelector("#campaignLeadDateTo2")?.value || "";
     if (search) params.search = search;
     if (status) params.status = status;
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
     const response = await API.export.entity("leads", params);
     if (!response.ok) {
       const data = response.headers.get("content-type")?.includes("application/json") ? await response.json() : await response.text();
@@ -261,14 +269,12 @@ window.ViewControllers.campaignsView = {
   init() {
     const addBtn = document.querySelector("#addCampaignBtn2");
     if (addBtn && !hasPermission("manage_campaigns")) addBtn.style.display = "none";
-    const exportBtn = document.querySelector("#btnExportCampaigns2");
-    if (exportBtn && !hasPermission("export_campaigns")) exportBtn.style.display = "none";
     const importPanel = document.querySelector("#campaignImportPanel2");
     if (importPanel && !hasPermission("import_campaigns")) importPanel.style.display = "none";
     const exportLeadsBtn = document.querySelector("#btnExportCampaignLeads2");
     if (exportLeadsBtn && !hasPermission("export_leads")) exportLeadsBtn.style.display = "none";
 
-    ["#campaignSearch2", "#campaignStatusFilter2", "#campaignBranchFilter2", "#campaignDateFrom2", "#campaignDateTo2"].forEach(sel => {
+    ["#campaignSearch2", "#campaignDateFrom2", "#campaignDateTo2"].forEach(sel => {
       const el = document.querySelector(sel);
       el?.addEventListener("input", loadCampaigns2);
       el?.addEventListener("change", loadCampaigns2);
@@ -276,17 +282,24 @@ window.ViewControllers.campaignsView = {
 
     document.querySelector("#campaignResetFilters2")?.addEventListener("click", () => {
       const s = document.querySelector("#campaignSearch2"); if (s) s.value = "";
-      const st = document.querySelector("#campaignStatusFilter2"); if (st) st.value = "";
-      const br = document.querySelector("#campaignBranchFilter2"); if (br) br.value = "";
       const df = document.querySelector("#campaignDateFrom2"); if (df) df.value = "";
       const dt = document.querySelector("#campaignDateTo2"); if (dt) dt.value = "";
       loadCampaigns2();
     });
 
-    ["#campaignLeadSearch2", "#campaignLeadStatus2"].forEach(sel => {
+    ["#campaignLeadSearch2", "#campaignLeadStatus2", "#campaignLeadDateFrom2", "#campaignLeadDateTo2"].forEach(sel => {
       const el = document.querySelector(sel);
       el?.addEventListener("input", () => { campaignLeadsPage2 = 1; loadCampaignLeads2(); });
       el?.addEventListener("change", () => { campaignLeadsPage2 = 1; loadCampaignLeads2(); });
+    });
+
+    document.querySelector("#campaignLeadReset2")?.addEventListener("click", () => {
+      const s = document.querySelector("#campaignLeadSearch2"); if (s) s.value = "";
+      const st = document.querySelector("#campaignLeadStatus2"); if (st) st.value = "";
+      const df = document.querySelector("#campaignLeadDateFrom2"); if (df) df.value = "";
+      const dt = document.querySelector("#campaignLeadDateTo2"); if (dt) dt.value = "";
+      campaignLeadsPage2 = 1;
+      loadCampaignLeads2();
     });
 
     document.querySelector("#campaignLeadsPrev2")?.addEventListener("click", () => {
@@ -296,7 +309,6 @@ window.ViewControllers.campaignsView = {
       campaignLeadsPage2++; loadCampaignLeads2();
     });
 
-    exportBtn?.addEventListener("click", downloadCampaignsExport2);
     exportLeadsBtn?.addEventListener("click", downloadCampaignLeadsExport2);
 
     document.querySelector("#btnImportCampaigns2")?.addEventListener("click", async () => {
@@ -373,7 +385,6 @@ window.ViewControllers.campaignsView = {
     renderCampaignLeadsPlaceholder2("Pehle right side se koi campaign select karo.");
   },
   async render() {
-    await populateCampaignBranchFilter2();
     await loadCampaigns2();
     if (!selectedCampaign2) renderCampaignLeadsPlaceholder2("Pehle right side se koi campaign select karo.");
   }
