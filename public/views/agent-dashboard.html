@@ -4,6 +4,7 @@
       <p class="eyebrow">Your daily overview</p>
       <h3>Welcome, <span id="agentDashboardName">Agent</span></h3>
       <p id="agentDashboardDate" class="result-text"></p>
+      <p id="agentDashboardRole" class="result-text"></p>
     </div>
     <button id="refreshAgentDashboard" type="button">Refresh overview</button>
   </section>
@@ -12,7 +13,7 @@
   <div id="agentDashboardMetrics" class="metric-grid agent-dashboard-metrics" aria-live="polite"></div>
 
   <div class="agent-dashboard-columns">
-    <section class="panel agent-dashboard-goal">
+    <section class="panel agent-dashboard-goal agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Daily goal</p>
@@ -32,7 +33,7 @@
       </form>
     </section>
 
-    <section class="panel">
+    <section class="panel agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Week comparison</p>
@@ -66,7 +67,7 @@
   </div>
 
   <div class="agent-dashboard-columns">
-    <section class="panel">
+    <section class="panel agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Today</p>
@@ -76,7 +77,7 @@
       <div id="agentHourlyActivity" class="agent-hourly-activity" aria-label="Calls by hour today"></div>
     </section>
 
-    <section class="panel">
+    <section class="panel agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Today</p>
@@ -98,7 +99,7 @@
       <div id="agentDashboardCallbacks" class="agent-dashboard-list"></div>
     </section>
 
-    <section class="panel">
+    <section class="panel agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Ready to retry</p>
@@ -109,7 +110,24 @@
     </section>
   </div>
 
-  <section class="panel">
+  <section class="panel manager-only-panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Team summary</p>
+        <h3>Agent Production</h3>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
+        </thead>
+        <tbody id="teamPerformanceTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel agent-only-panel">
     <div class="panel-header">
       <div>
         <p class="eyebrow">Latest calls</p>
@@ -127,10 +145,13 @@
       </div>
     </div>
     <div class="button-row">
-      <button type="button" class="primary" data-agent-dashboard-next-call>Get next call</button>
+      <button type="button" class="primary agent-only-panel" data-agent-dashboard-next-call>Get next call</button>
       <button type="button" data-agent-dashboard-view="agentView">Open Agent Desk</button>
       <button type="button" data-agent-dashboard-view="followupsView">Open Follow-ups</button>
       <button type="button" data-agent-dashboard-view="remindersView">Open My Reminders</button>
+      <button type="button" data-agent-dashboard-view="managerView">Open Manager</button>
+      <button type="button" data-agent-dashboard-view="campaignsView">Open Campaigns</button>
+      <button type="button" data-agent-dashboard-view="reportsView">Open Reports</button>
     </div>
   </section>
 </section>

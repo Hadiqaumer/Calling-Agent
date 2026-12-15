@@ -38,7 +38,7 @@ router.get("/stats", async (req, res) => {
   }
 });
 
-router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent"), async (req, res) => {
+router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent", "hr"), async (req, res) => {
   try {
     const user = req.user;
     const branch_id = user.branch_id || req.query.branch_id;
@@ -240,7 +240,7 @@ router.put("/my-goal", requireRole("agent"), async (req, res) => {
   }
 });
 
-router.get("/daily-activity", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
+router.get("/daily-activity", requireRole("super_admin", "manager", "team_leader", "auditor", "hr"), async (req, res) => {
   try {
     const { rows } = await query(`
       SELECT DATE(created_at) as day, status, COUNT(*) as count
@@ -329,7 +329,7 @@ router.get("/retry-due", async (req, res) => {
   }
 });
 
-router.get("/callback-reminders", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
+router.get("/callback-reminders", requireRole("super_admin", "manager", "team_leader", "agent", "auditor", "hr"), async (req, res) => {
   try {
     const user = req.user;
     const { rows } = await query(

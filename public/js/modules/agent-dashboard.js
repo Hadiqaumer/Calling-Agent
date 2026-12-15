@@ -3,6 +3,108 @@ function agentDashboardCount(value) {
   return Number.isFinite(count) ? count : 0;
 }
 
+function isAgentDashboardUser() {
+  return currentUser?.role === "agent";
+}
+
+function applyDashboardRoleVisibility() {
+  const isAgent = isAgentDashboardUser();
+  document.querySelectorAll(".agent-only-panel").forEach(el => {
+    el.style.display = isAgent ? "" : "none";
+  });
+  document.querySelectorAll(".manager-only-panel").forEach(el => {
+    el.style.display = isAgent ? "none" : "";
+  });
+  document.querySelectorAll("[data-agent-dashboard-view]").forEach(btn => {
+    btn.style.display = canAccess(btn.dataset.agentDashboardView) ? "" : "none";
+  });
+  const roleEl = document.querySelector("#agentDashboardRole");
+  if (roleEl) {
+    const labels = {
+      super_admin: "Super Admin dashboard — poori team ka overview",
+      manager: "Manager dashboard — team overview",
+      team_leader: "Team Leader dashboard — team overview",
+      agent: "Agent dashboard — aap ki apni performance",
+      auditor: "Auditor dashboard — read-only team overview",
+      hr: "HR dashboard — team overview"
+    };
+    roleEl.textContent = labels[currentUser?.role] || "";
+  }
+}
+
+async function loadTeamDashboard() {
+  const error = document.querySelector("#agentDashboardError");
+  if (error) {
+    error.hidden = true;
+    error.textContent = "";
+  }
+  try {
+    const [stats, agents, daily, followUpData] = await Promise.all([
+      API.dashboard.stats(),
+      API.dashboard.agentPerformance(),
+      API.dashboard.dailyActivity(),
+      API.dashboard.followUps()
+    ]);
+
+    renderMetricGrid("#agentDashboardMetrics", [
+      ["Total Leads", agentDashboardCount(stats.totalLeads)],
+      ["Pending", agentDashboardCount(stats.pendingLeads)],
+      ["Locked", agentDashboardCount(stats.lockedLeads)],
+      ["Converted", agentDashboardCount(stats.convertedLeads)],
+      ["Closed", agentDashboardCount(stats.closedLeads)],
+      ["Active Agents", agentDashboardCount(stats.activeAgents)],
+      ["Open Alerts", agentDashboardCount(stats.openAlerts)]
+    ]);
+
+    const byDay = new Map();
+    const byStatus = new Map();
+    (daily || []).forEach(row => {
+      const day = String(row.day).slice(0, 10);
+      const count = agentDashboardCount(row.count);
+      if (!byDay.has(day)) byDay.set(day, { day, calls: 0, converted: 0 });
+      const entry = byDay.get(day);
+      entry.calls += count;
+      if (row.status === "converted") entry.converted += count;
+      byStatus.set(row.status, (byStatus.get(row.status) || 0) + count);
+    });
+    const activity = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-7);
+    renderAgentActivity(activity);
+    renderAgentStatusBreakdown([...byStatus.entries()].map(([status, count]) => ({ status, count })));
+
+    const todayStr = new Date().toDateString();
+    const callbacks = (followUpData.followUps || []).map(lead => ({
+      ...lead,
+      is_due_today: lead.callback_at ? new Date(lead.callback_at).toDateString() === todayStr : false,
+      callback_reason: [lead.agent_name ? `Agent: ${lead.agent_name}` : "", lead.callback_reason || ""].filter(Boolean).join(" · ")
+    }));
+    renderAgentCallbacks(callbacks);
+
+    const perfBody = document.querySelector("#teamPerformanceTable");
+    if (perfBody) {
+      perfBody.innerHTML = (agents || []).length ? agents.map(a => `
+        <tr>
+          <td>${escapeHtml(a.name)}</td>
+          <td>${agentDashboardCount(a.viewed)}</td>
+          <td>${agentDashboardCount(a.completed)}</td>
+          <td>${agentDashboardCount(a.converted)}</td>
+          <td>${agentDashboardCount(a.flags)}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--muted)">Koi agent data nahi mila.</td></tr>`;
+    }
+  } catch (err) {
+    if (error) {
+      error.textContent = `Could not load your dashboard: ${err.message}`;
+      error.hidden = false;
+    }
+    toast(`Could not load your dashboard: ${err.message}`, "error");
+  }
+}
+
+async function loadDashboard() {
+  if (isAgentDashboardUser()) return loadAgentDashboard();
+  return loadTeamDashboard();
+}
+
 function agentDashboardDate(value, options = {}) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString(undefined, options);
@@ -285,6 +387,7 @@ async function loadAgentDashboard() {
 
 window.ViewControllers.agentDashboardView = {
   init() {
+    applyDashboardRoleVisibility();
     document.querySelector("#agentDashboardName").textContent = currentUser?.name || "Agent";
     document.querySelector("#agentDashboardDate").textContent = new Date().toLocaleDateString(undefined, {
       weekday: "long",
@@ -292,7 +395,7 @@ window.ViewControllers.agentDashboardView = {
       month: "long",
       day: "numeric"
     });
-    document.querySelector("#refreshAgentDashboard").addEventListener("click", loadAgentDashboard);
+    document.querySelector("#refreshAgentDashboard").addEventListener("click", loadDashboard);
     document.querySelector("#agentDailyGoalForm").addEventListener("submit", async event => {
       event.preventDefault();
       const input = document.querySelector("#agentDailyGoalInput");
@@ -304,7 +407,7 @@ window.ViewControllers.agentDashboardView = {
       try {
         await API.dashboard.updateMyGoal(dailyCallGoal);
         toast("Daily call target saved", "success");
-        await loadAgentDashboard();
+        await loadDashboard();
       } catch (err) {
         toast(`Could not save your daily target: ${err.message}`, "error");
       }
@@ -324,5 +427,5 @@ window.ViewControllers.agentDashboardView = {
       }
     });
   },
-  render: loadAgentDashboard
+  render: loadDashboard
 };

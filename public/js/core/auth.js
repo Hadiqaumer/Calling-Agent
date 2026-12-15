@@ -82,7 +82,7 @@ function hasPermission(key) {
 
 function canAccess(view) {
   const access = {
-    agentDashboardView: ["agent"],
+    agentDashboardView: ["super_admin", "manager", "team_leader", "agent", "auditor", "hr"],
     agentView: ["super_admin", "manager", "team_leader", "agent"],
     offersView: ["super_admin", "manager", "team_leader", "hr", "agent"],
     followupsView: ["super_admin", "manager", "team_leader", "agent", "auditor", "hr"],
