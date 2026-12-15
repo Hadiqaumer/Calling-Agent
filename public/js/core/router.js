@@ -15,7 +15,7 @@ const VIEW_REGISTRY = {
   settingsView: { html: "/views/agent-settings.html?v=1", script: "/js/modules/agent-settings.js?v=1" },
   securityView: { html: "/views/security.html?v=6", script: "/js/modules/security.js?v=6" },
   usersView: { html: "/views/users.html?v=1", script: "/js/modules/users.js?v=1" },
-  campaignsView: { html: "/views/campaigns.html?v=3", script: "/js/modules/campaigns.js?v=3" },
+  campaignsView: { html: "/views/campaigns.html?v=4", script: "/js/modules/campaigns.js?v=4" },
   adminView: { html: "/views/admin.html?v=7", script: "/js/modules/admin.js?v=9" }
 };
 

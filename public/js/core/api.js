@@ -116,7 +116,8 @@ const API = {
       return data;
     },
     exportFiltered: (params) => API.export.entity("campaigns", params),
-    leads: (id, params = {}) => api(`/campaigns/${encodeURIComponent(id)}/leads?${new URLSearchParams(params).toString()}`)
+    leads: (id, params = {}) => api(`/campaigns/${encodeURIComponent(id)}/leads?${new URLSearchParams(params).toString()}`),
+    allLeads: (params = {}) => api(`/campaigns/leads?${new URLSearchParams(params).toString()}`)
   },
   leads: {
     list: (params) => {

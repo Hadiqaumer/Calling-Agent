@@ -65,9 +65,9 @@ function canViewCampaignLeads(req, res, next) {
   return res.status(403).json({ error: "Permission denied: campaign leads dekhne ki ijazat nahi" });
 }
 
-router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
-  const campaignId = req.params.id;
-  if (!uuidPattern.test(campaignId)) return res.status(400).json({ error: "Invalid campaign id" });
+async function listCampaignLeads(req, res) {
+  const campaignId = req.params.id || (req.query.campaign_id ? String(req.query.campaign_id) : null);
+  if (campaignId && !uuidPattern.test(campaignId)) return res.status(400).json({ error: "Invalid campaign id" });
 
   const page = Math.max(1, parseInt(req.query.page || "1", 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || "20", 10) || 20));
@@ -78,17 +78,24 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
   try {
-    const { rows: campRows } = await query(
-      `SELECT c.id, c.name, c.status, c.branch_id, c.created_at, b.name AS branch_name,
-              (SELECT COUNT(*)::int FROM leads l0 WHERE l0.campaign_id = c.id) AS lead_count
-       FROM campaigns c LEFT JOIN branches b ON b.id = c.branch_id WHERE c.id = $1`,
-      [campaignId]
-    );
-    if (!campRows.length) return res.status(404).json({ error: "Campaign not found" });
-    const campaign = campRows[0];
+    let campaign = null;
+    if (campaignId) {
+      const { rows: campRows } = await query(
+        `SELECT c.id, c.name, c.status, c.branch_id, c.created_at, b.name AS branch_name,
+                (SELECT COUNT(*)::int FROM leads l0 WHERE l0.campaign_id = c.id) AS lead_count
+         FROM campaigns c LEFT JOIN branches b ON b.id = c.branch_id WHERE c.id = $1`,
+        [campaignId]
+      );
+      if (!campRows.length) return res.status(404).json({ error: "Campaign not found" });
+      campaign = campRows[0];
+    }
 
-    const conditions = ["l.campaign_id = $1"];
-    const params = [campaignId];
+    const conditions = [];
+    const params = [];
+    if (campaignId) {
+      params.push(campaignId);
+      conditions.push(`l.campaign_id = $${params.length}`);
+    }
 
     if (req.user.role === "agent") {
       params.push(req.user.id, req.user.id);
@@ -115,8 +122,9 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
       conditions.push(`l.created_at < ($${params.length}::date + INTERVAL '1 day')`);
     }
 
-    const where = conditions.join(" AND ");
+    const where = conditions.length ? conditions.join(" AND ") : "1=1";
     const joins = `FROM leads l
+      LEFT JOIN campaigns c ON c.id = l.campaign_id
       LEFT JOIN users u ON u.id = l.assigned_to
       LEFT JOIN branches b2 ON b2.id = l.branch_id`;
 
@@ -126,7 +134,7 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
     const dataParams = [...params, limit, (page - 1) * limit];
     const { rows } = await query(
       `SELECT l.id, l.phone, l.name, l.email, l.city, l.source, l.status, l.attempts, l.last_note,
-              l.already_package, l.assigned_to, l.created_at, l.updated_at, l.campaign_id,
+              l.already_package, l.assigned_to, l.created_at, l.updated_at, l.campaign_id, c.name AS campaign_name,
               u.name AS assigned_name, b2.name AS branch_name
        ${joins} WHERE ${where}
        ORDER BY l.created_at DESC, l.id
@@ -138,7 +146,10 @@ router.get("/:id/leads", canViewCampaignLeads, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
-});
+}
+
+router.get("/leads", canViewCampaignLeads, listCampaignLeads);
+router.get("/:id/leads", canViewCampaignLeads, listCampaignLeads);
 
 router.post("/", requirePermission("manage_campaigns"), async (req, res) => {
   const { name, branch_id, status } = req.body || {};
