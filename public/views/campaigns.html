@@ -1,0 +1,56 @@
+<section id="campaignsView" class="view">
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Campaigns</p>
+        <h3>Campaign Management</h3>
+        <p class="result-text">Filters lagao, phir table mein wohi campaigns dikhengi — aur Export bhi unhi filters ke saath hoga.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="primary" id="addCampaignBtn2">Add Campaign</button>
+        <button id="btnExportCampaigns2">Export (Filtered)</button>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <input type="search" id="campaignSearch2" placeholder="Search campaign name..." autocomplete="off" style="flex:1 1 200px;">
+      <select id="campaignStatusFilter2" style="flex:0 1 160px;">
+        <option value="">Sab Status</option>
+        <option value="active">Active</option>
+        <option value="paused">Paused</option>
+        <option value="archived">Archived</option>
+      </select>
+      <select id="campaignBranchFilter2" style="flex:0 1 200px;">
+        <option value="">Sab Branches</option>
+      </select>
+      <label class="field" style="flex:0 1 150px;margin:0;"><span>From</span><input type="date" id="campaignDateFrom2"></label>
+      <label class="field" style="flex:0 1 150px;margin:0;"><span>To</span><input type="date" id="campaignDateTo2"></label>
+      <button type="button" id="campaignResetFilters2">Reset Filters</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="campaignTable2"></tbody>
+      </table>
+    </div>
+    <p class="result-text" id="campaignTableStatus2" style="margin-top:8px;"></p>
+  </section>
+
+  <section class="panel" id="campaignImportPanel2">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Import</p>
+        <h3>Campaigns Import Karo</h3>
+        <p class="result-text">CSV/Excel mein columns: <strong>name</strong> (zaroori), status (active/paused/archived), branch_name ya branch_id. Duplicate name+branch skip ho jayega.</p>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <input type="file" id="campaignImportFile2" accept=".csv,.xlsx,.xls">
+      <button class="primary" id="btnImportCampaigns2">Import Campaigns</button>
+    </div>
+    <p class="result-text" id="campaignImportStatus2" style="margin-top:8px;"></p>
+  </section>
+</section>

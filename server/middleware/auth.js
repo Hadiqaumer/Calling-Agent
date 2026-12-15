@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const config = require("../config");
 const { query } = require("../db/postgres");
 const { getClientIp, isIpAllowed, hashToken } = require("../utils/security");
+const { hasPermission, effectivePermissions, normalizePermissions } = require("../utils/permissions");
 
 const SESSION_CACHE_TTL_MS = 15 * 1000;
 const LAST_ACTIVE_THROTTLE_MS = 60 * 1000;
@@ -51,7 +52,7 @@ function authenticate(req, res, next) {
     }
 
     query(
-      `SELECT s.*, u.id as uid, u.name, u.email, u.role, u.active, u.totp_enabled, u.branch_id
+      `SELECT s.*, u.id as uid, u.name, u.email, u.role, u.active, u.totp_enabled, u.branch_id, u.permissions
        FROM sessions s
        JOIN users u ON s.user_id = u.id
        WHERE s.token_hash = $1 AND s.revoked = false AND s.expires_at > NOW()`,
@@ -72,8 +73,10 @@ function authenticate(req, res, next) {
         email: session.email,
         role: session.role,
         totpEnabled: session.totp_enabled,
-        branch_id: session.branch_id
+        branch_id: session.branch_id,
+        permissions: normalizePermissions(session.permissions)
       };
+      user.effectivePermissions = effectivePermissions(user);
 
       if (sessionCache.size >= MAX_CACHE_SIZE) {
         sessionCache.delete(sessionCache.keys().next().value);
@@ -125,9 +128,19 @@ function requireRole(...roles) {
   };
 }
 
+function requirePermission(key) {
+  return (req, res, next) => {
+    if (!hasPermission(req.user, key)) {
+      return res.status(403).json({ error: `Permission denied: ${key}` });
+    }
+    next();
+  };
+}
+
 module.exports = {
   authenticate,
   requireRole,
+  requirePermission,
   checkIpWhitelist,
   invalidateSessionCache,
   clearUserSessionCache

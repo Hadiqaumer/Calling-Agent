@@ -1,11 +1,12 @@
 const express = require("express");
 const XLSX = require("xlsx");
 const { query, getClient } = require("../db/postgres");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { authenticate, requireRole, requirePermission } = require("../middleware/auth");
 
 const router = express.Router();
 const offerManagers = ["super_admin", "manager", "team_leader", "hr"];
-const canManageOffers = requireRole(...offerManagers);
+const canManageOffers = requirePermission("manage_offers");
+const canDeleteOffers = requirePermission("delete_offers");
 // Search agents can browse the catalog (feeds, locations, packages, discounts)
 // read-only. Every write route below still requires canManageOffers.
 const canViewOffers = requireRole(...offerManagers, "agent");
@@ -2280,7 +2281,7 @@ router.put("/catalog-offers/:id", canManageOffers, async (req, res) => {
 
 // Delete separately-added catalog records. Agar record kisi Location Offer
 // ke sath link hai to pehle wo offer delete karna hoga — guard 409 deta hai.
-router.delete("/catalog-offers/:id", canManageOffers, async (req, res) => {
+router.delete("/catalog-offers/:id", canDeleteOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid offer id" });
   try {
     const { rows } = await query(
@@ -2298,7 +2299,7 @@ router.delete("/catalog-offers/:id", canManageOffers, async (req, res) => {
   }
 });
 
-router.post("/packages/bulk-delete", canManageOffers, async (req, res) => {
+router.post("/packages/bulk-delete", canDeleteOffers, async (req, res) => {
   const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(id => String(id || "").trim()).filter(Boolean))];
   if (!ids.length || ids.length > 500 || ids.some(id => !uuidPattern.test(id))) {
     return res.status(400).json({ error: "Select between 1 and 500 valid packages" });
@@ -2337,7 +2338,7 @@ router.post("/packages/bulk-delete", canManageOffers, async (req, res) => {
   }
 });
 
-router.delete("/packages/:id", canManageOffers, async (req, res) => {
+router.delete("/packages/:id", canDeleteOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid package id" });
   try {
     const { rows } = await query(
@@ -2358,7 +2359,7 @@ router.delete("/packages/:id", canManageOffers, async (req, res) => {
   }
 });
 
-router.delete("/discounts/:id", canManageOffers, async (req, res) => {
+router.delete("/discounts/:id", canDeleteOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid discount id" });
   try {
     const { rows } = await query(
@@ -2379,7 +2380,7 @@ router.delete("/discounts/:id", canManageOffers, async (req, res) => {
   }
 });
 
-router.delete("/locations/:id", canManageOffers, async (req, res) => {
+router.delete("/locations/:id", canDeleteOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid location id" });
   try {
     const { rows } = await query(
@@ -2399,7 +2400,7 @@ router.delete("/locations/:id", canManageOffers, async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-router.post("/locations/bulk-delete", canManageOffers, async (req, res) => {
+router.post("/locations/bulk-delete", canDeleteOffers, async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))] : [];
   if (!ids.length || ids.length > 500 || ids.some(id => !uuidPattern.test(id))) {
     return res.status(400).json({ error: "Select between 1 and 500 valid locations" });
@@ -2914,7 +2915,7 @@ router.put("/:id", canManageOffers, async (req, res) => {
   }
 });
 
-router.delete("/:id", canManageOffers, async (req, res) => {
+router.delete("/:id", canDeleteOffers, async (req, res) => {
   if (!uuidPattern.test(req.params.id)) return res.status(400).json({ error: "Invalid offer id" });
   try {
     const { rowCount } = await query("DELETE FROM location_offers WHERE id = $1", [req.params.id]);

@@ -51,6 +51,35 @@ async function logout() {
   window.location.href = "/login.html";
 }
 
+const PERMISSION_DEFAULT_ROLES = {
+  export_leads: ["super_admin", "manager", "team_leader"],
+  export_data: ["super_admin", "manager", "team_leader"],
+  import_leads: ["super_admin", "manager", "team_leader"],
+  delete_leads: ["super_admin", "manager"],
+  manage_campaigns: ["super_admin", "manager", "team_leader"],
+  delete_campaigns: ["super_admin", "manager"],
+  export_campaigns: ["super_admin", "manager", "team_leader"],
+  import_campaigns: ["super_admin", "manager", "team_leader"],
+  manage_offers: ["super_admin", "manager", "team_leader", "hr"],
+  delete_offers: ["super_admin", "manager"],
+  make_calls: ["super_admin", "manager", "team_leader", "agent", "hr", "auditor"],
+  view_reports: ["super_admin", "manager", "team_leader", "agent", "auditor"],
+  view_data: ["super_admin", "manager", "team_leader", "agent", "auditor"],
+  manage_users: ["super_admin"],
+  manage_settings: ["super_admin", "manager"]
+};
+
+function hasPermission(key) {
+  if (!currentUser) return false;
+  if (currentUser.role === "super_admin") return true;
+  const stored = currentUser.permissions || {};
+  if (Object.prototype.hasOwnProperty.call(stored, key)) return stored[key] === true;
+  if (currentUser.effectivePermissions && Object.prototype.hasOwnProperty.call(currentUser.effectivePermissions, key)) {
+    return currentUser.effectivePermissions[key] === true;
+  }
+  return (PERMISSION_DEFAULT_ROLES[key] || []).includes(currentUser.role);
+}
+
 function canAccess(view) {
   const access = {
     agentDashboardView: ["agent"],
@@ -68,9 +97,20 @@ function canAccess(view) {
     reportsView: ["super_admin", "manager", "team_leader", "agent", "auditor"],
     settingsView: ["agent"],
     securityView: ["super_admin", "manager", "auditor"],
+    usersView: ["super_admin"],
+    campaignsView: ["super_admin", "manager", "team_leader"],
     adminView: ["super_admin"]
   };
-  return access[view]?.includes(currentUser?.role);
+  if (view === "usersView") return currentUser?.role === "super_admin";
+  if (view === "campaignsView") {
+    if (currentUser?.role === "super_admin") return true;
+    if (hasPermission("manage_campaigns") || hasPermission("export_campaigns") || hasPermission("import_campaigns") || hasPermission("delete_campaigns")) return true;
+    return false;
+  }
+  if (!access[view]?.includes(currentUser?.role)) return false;
+  if (view === "dataView" && !hasPermission("view_data")) return false;
+  if (view === "reportsView" && !hasPermission("view_reports")) return false;
+  return true;
 }
 
 document.querySelector("#logoutBtn")?.addEventListener("click", logout);

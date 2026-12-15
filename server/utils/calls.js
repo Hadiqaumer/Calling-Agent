@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { query } = require("../db/postgres");
+const { hasPermission } = require("./permissions");
 
 // Simulated in-app calls (no real audio): one user presses Call, the other
 // gets a ringing popup. Answering starts a timer screen; whoever ends first
@@ -20,7 +21,7 @@ function publicUser(user) {
 
 async function fetchUser(userId) {
   const { rows } = await query(
-    "SELECT id, name, role FROM users WHERE id = $1 AND active = true",
+    "SELECT id, name, role, permissions FROM users WHERE id = $1 AND active = true",
     [userId]
   );
   return rows[0] || null;
@@ -78,6 +79,13 @@ function registerCallSocket(io, socket) {
       }
       const target = await fetchUser(toUserId);
       if (!target) return socket.emit("call:error", { message: "User not found" });
+      const freshCaller = await fetchUser(user.id);
+      if (!freshCaller || !hasPermission(freshCaller, "make_calls")) {
+        return socket.emit("call:error", { message: "Aap ko calls ki permission nahi hai" });
+      }
+      if (!hasPermission(target, "make_calls")) {
+        return socket.emit("call:error", { message: `${target.name || "User"} ko calls ki permission nahi hai` });
+      }
       if (!onlineUsers.has(toUserId)) {
         return socket.emit("call:error", { message: `${target.name || "User"} is offline` });
       }

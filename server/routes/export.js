@@ -1,6 +1,7 @@
 const express = require("express");
 const { query } = require("../db/postgres");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { authenticate, requireRole, requirePermission } = require("../middleware/auth");
+const { normalizePermissions } = require("../utils/permissions");
 const router = express.Router();
 
 router.use(authenticate);
@@ -174,15 +175,17 @@ function buildCampaignsExport(q) {
   const ctx = makeCtx();
   const status = enumValue(q.status, ["active", "paused", "archived"], "status");
   if (status) addEq(ctx, "c.status", status);
+  const branchId = q.branch_id ? uuidValue(q.branch_id, "branch_id") : null;
+  if (branchId) addEq(ctx, "c.branch_id", branchId);
   addDateRange(ctx, "c.created_at", q.date_from, q.date_to);
   addSearch(ctx, ["c.name"], q.search);
 
-  const headers = ["id", "name", "status", "branch_id", "created_at", "updated_at"];
+  const headers = ["id", "name", "status", "branch_id", "branch_name", "created_at", "updated_at"];
   return {
     headers,
     orderBy: "c.created_at DESC, c.id",
-    sql: `SELECT c.id, c.name, c.status, c.branch_id, c.created_at, c.updated_at
-          FROM campaigns c WHERE ${ctx.conditions.join(" AND ")}`,
+    sql: `SELECT c.id, c.name, c.status, c.branch_id, b.name AS branch_name, c.created_at, c.updated_at
+          FROM campaigns c LEFT JOIN branches b ON b.id = c.branch_id WHERE ${ctx.conditions.join(" AND ")}`,
     params: ctx.params
   };
 }
@@ -338,12 +341,21 @@ function entityHandler(entity) {
   };
 }
 
-router.get("/leads", requireRole("super_admin", "manager", "team_leader"), entityHandler("leads"));
+router.get("/leads", requirePermission("export_leads"), entityHandler("leads"));
 
 router.get("/:entity", (req, res, next) => {
   const cfg = ENTITIES[req.params.entity];
   if (!cfg || req.params.entity === "leads") return res.status(404).json({ error: "Unknown export table" });
-  return requireRole(...cfg.roles)(req, res, next);
+  if (req.params.entity === "campaigns") return requirePermission("export_campaigns")(req, res, next);
+  if (req.params.entity === "users") return requireRole("super_admin")(req, res, next);
+  if (req.params.entity === "calls") {
+    const stored = normalizePermissions(req.user.permissions);
+    if (Object.prototype.hasOwnProperty.call(stored, "export_data")) {
+      return requirePermission("export_data")(req, res, next);
+    }
+    return requireRole(...cfg.roles)(req, res, next);
+  }
+  return requirePermission("export_data")(req, res, next);
 }, (req, res) => entityHandler(req.params.entity)(req, res));
 
 module.exports = router;

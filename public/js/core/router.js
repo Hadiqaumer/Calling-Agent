@@ -14,7 +14,9 @@ const VIEW_REGISTRY = {
   reportsView: { html: "/views/reports.html?v=6", script: "/js/modules/reports.js?v=6" },
   settingsView: { html: "/views/agent-settings.html?v=1", script: "/js/modules/agent-settings.js?v=1" },
   securityView: { html: "/views/security.html?v=6", script: "/js/modules/security.js?v=6" },
-  adminView: { html: "/views/admin.html?v=6", script: "/js/modules/admin.js?v=8" }
+  usersView: { html: "/views/users.html?v=1", script: "/js/modules/users.js?v=1" },
+  campaignsView: { html: "/views/campaigns.html?v=1", script: "/js/modules/campaigns.js?v=1" },
+  adminView: { html: "/views/admin.html?v=7", script: "/js/modules/admin.js?v=9" }
 };
 
 const loadedScripts = new Map();
@@ -105,6 +107,8 @@ function updateNav() {
   document.querySelector("#pageTitle").textContent = activeBtn ? activeBtn.textContent : "LeadGuard";
   const showScriptBtn = document.getElementById("showScriptBtn");
   if (showScriptBtn) showScriptBtn.style.display = activeView === "agentView" ? "" : "none";
+  const callsBtn = document.getElementById("callsBtn");
+  if (callsBtn) callsBtn.style.display = (typeof hasPermission === "function" && hasPermission("make_calls")) ? "" : "none";
 }
 
 async function renderView() {

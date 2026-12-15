@@ -1,41 +1,49 @@
 <section id="adminView" class="view">
-  <div class="manager-layout">
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <p class="eyebrow">Users</p>
-          <h3>Role Management</h3>
-        </div>
-        <button class="primary" id="addUserBtn">Add User</button>
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">My Profile</p>
+        <h3>Profile Settings</h3>
+        <p class="result-text">Users ki management <strong>Users</strong> tab mein hai, campaigns <strong>Campaigns</strong> tab mein. Yahan sirf apni profile, password aur system settings hain.</p>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Status</th><th>Branch</th><th>Actions</th></tr>
-          </thead>
-          <tbody id="userTable"></tbody>
-        </table>
-      </div>
-    </section>
+    </div>
+    <form id="adminProfileForm" style="display:flex;flex-direction:column;gap:10px;max-width:520px;">
+      <label class="field"><span>Name</span><input id="adminProfileName" placeholder="Your name"></label>
+      <label class="field"><span>Email</span><input id="adminProfileEmail" type="email" placeholder="Your email"></label>
+      <label class="field"><span>Role</span><input id="adminProfileRole" disabled></label>
+      <label class="field"><span>Theme</span>
+        <select id="adminProfileTheme">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="field"><span>Start Page</span>
+        <select id="adminProfileLanding">
+          <option value="dashboard">My Dashboard</option>
+          <option value="agentDesk">Agent Desk</option>
+        </select>
+      </label>
+      <label class="toggle"><input id="adminProfileSound" type="checkbox"><span>Notification sound</span></label>
+      <div><button type="submit" class="primary">Save Profile</button></div>
+      <p class="result-text" id="adminProfileStatus"></p>
+    </form>
+  </section>
 
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <p class="eyebrow">Campaigns</p>
-          <h3>Campaign Management</h3>
-        </div>
-        <button class="primary" id="addCampaignBtn">Add Campaign</button>
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Security</p>
+        <h3>Change Password</h3>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Status</th><th>Branch</th><th>Created</th><th>Actions</th></tr>
-          </thead>
-          <tbody id="campaignTable"></tbody>
-        </table>
-      </div>
-    </section>
-  </div>
+    </div>
+    <form id="adminPasswordForm" style="display:flex;flex-direction:column;gap:10px;max-width:520px;">
+      <label class="field"><span>Current Password</span><input id="adminCurrentPass" type="password" autocomplete="current-password"></label>
+      <label class="field"><span>New Password</span><input id="adminNewPass" type="password" autocomplete="new-password"></label>
+      <p style="font-size:12px;color:var(--muted);margin:0;">Password kam az kam 8 characters, uppercase, lowercase, number aur special character ke saath.</p>
+      <div><button type="submit" class="primary">Change Password</button></div>
+      <p class="result-text" id="adminPasswordStatus"></p>
+    </form>
+  </section>
 
   <section class="panel">
     <div class="panel-header">

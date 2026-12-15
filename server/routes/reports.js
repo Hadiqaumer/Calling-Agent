@@ -1,12 +1,12 @@
 const express = require("express");
 const { query } = require("../db/postgres");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { authenticate, requireRole, requirePermission } = require("../middleware/auth");
 const router = express.Router();
 
 router.use(authenticate);
 
 // Agent detailed performance report
-router.get("/agent-detail", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/agent-detail", requireRole("super_admin", "manager", "team_leader", "auditor"), requirePermission("view_reports"), async (req, res) => {
   const { date, user_id, branch_id } = req.query;
   const targetDate = date || new Date().toISOString().split("T")[0];
   try {
@@ -54,7 +54,7 @@ router.get("/agent-detail", requireRole("super_admin", "manager", "team_leader",
 });
 
 // DNCR Report
-router.get("/dncr", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/dncr", requireRole("super_admin", "manager", "team_leader", "auditor"), requirePermission("view_reports"), async (req, res) => {
   const { date_from, date_to, agent_id, page = 1, limit = 50 } = req.query;
   try {
     let sql = `
@@ -90,7 +90,7 @@ router.get("/dncr", requireRole("super_admin", "manager", "team_leader", "audito
 });
 
 // Response report: Response / Not Response / Late breakdown
-router.get("/response", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/response", requireRole("super_admin", "manager", "team_leader", "auditor"), requirePermission("view_reports"), async (req, res) => {
   const { date, agent_id } = req.query;
   const targetDate = date || new Date().toISOString().split("T")[0];
   try {
@@ -126,7 +126,7 @@ router.get("/response", requireRole("super_admin", "manager", "team_leader", "au
 });
 
 // Daily Sheet: agent-wise summary for owner email
-router.get("/daily-sheet", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/daily-sheet", requireRole("super_admin", "manager", "team_leader", "auditor"), requirePermission("view_reports"), async (req, res) => {
   const { date, branch_id } = req.query;
   const targetDate = date || new Date().toISOString().split("T")[0];
   try {
@@ -176,7 +176,7 @@ router.get("/daily-sheet", requireRole("super_admin", "manager", "team_leader", 
 });
 
 // My Report: individual agent report (agents see only own, managers see any)
-router.get("/my-report", async (req, res) => {
+router.get("/my-report", requirePermission("view_reports"), async (req, res) => {
   const user = req.user;
   const { date, user_id, branch_id } = req.query;
   const targetDate = date || new Date().toISOString().split("T")[0];
@@ -233,7 +233,7 @@ router.get("/my-report", async (req, res) => {
 });
 
 // Follow-up Sheet: leads marked as interested/callback (in_progress/callback_scheduled)
-router.get("/followup", async (req, res) => {
+router.get("/followup", requirePermission("view_reports"), async (req, res) => {
   const user = req.user;
   const { date_from, date_to, agent_id, page = 1, limit = 50 } = req.query;
   try {
@@ -295,7 +295,7 @@ router.get("/followup", async (req, res) => {
 });
 
 // Converted/Lead Sheet: leads that were converted (bought service)
-router.get("/converted", async (req, res) => {
+router.get("/converted", requirePermission("view_reports"), async (req, res) => {
   const user = req.user;
   const { date_from, date_to, agent_id, page = 1, limit = 50 } = req.query;
   try {
@@ -354,7 +354,7 @@ router.get("/converted", async (req, res) => {
 });
 
 // Overall report - all agents summary (manager/admin only)
-router.get("/overall", requireRole("super_admin", "manager", "team_leader", "auditor"), async (req, res) => {
+router.get("/overall", requireRole("super_admin", "manager", "team_leader", "auditor"), requirePermission("view_reports"), async (req, res) => {
   const { date_from, date_to, branch_id } = req.query;
   const from = date_from || new Date().toISOString().split("T")[0];
   const to = date_to || from;

@@ -1,6 +1,6 @@
 const express = require("express");
 const { query } = require("../db/postgres");
-const { authenticate } = require("../middleware/auth");
+const { authenticate, requirePermission } = require("../middleware/auth");
 const { getOnlineUserIds } = require("../utils/calls");
 
 const router = express.Router();
@@ -8,7 +8,7 @@ router.use(authenticate);
 
 // Everyone (admin, manager, HR, team leader, agent) can call anyone from
 // the directory. Online status comes from live socket presence.
-router.get("/directory", async (req, res) => {
+router.get("/directory", requirePermission("make_calls"), async (req, res) => {
   try {
     const { rows } = await query(
       `SELECT id, name, email, role, branch_id

@@ -85,15 +85,37 @@ const API = {
   },
   users: {
     list: () => api("/users"),
+    permissionCatalog: () => api("/users/permission-catalog"),
     create: (data) => api("/users", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
     delete: (id) => api(`/users/${id}`, { method: "DELETE" })
   },
   campaigns: {
-    list: () => api("/campaigns"),
+    list: (params = {}) => api(`/campaigns?${new URLSearchParams(params).toString()}`),
     create: (data) => api("/campaigns", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/campaigns/${id}`, { method: "PUT", body: JSON.stringify(data) }),
-    delete: (id) => api(`/campaigns/${id}`, { method: "DELETE" })
+    delete: (id) => api(`/campaigns/${id}`, { method: "DELETE" }),
+    importFile: async (file) => {
+      const formData = new FormData();
+      formData.append("file", file, file.name);
+      const response = await fetch(`${API_BASE}/api/campaigns/import`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${getToken()}` },
+        body: formData
+      });
+      if (response.status === 401) {
+        localStorage.removeItem("leadguard_token");
+        localStorage.removeItem("leadguard_user");
+        window.location.href = "/login.html";
+        throw new Error("Session expired");
+      }
+      const data = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : await response.text();
+      if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
+      return data;
+    },
+    exportFiltered: (params) => API.export.entity("campaigns", params)
   },
   leads: {
     list: (params) => {

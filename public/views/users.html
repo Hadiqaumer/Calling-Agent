@@ -1,0 +1,40 @@
+<section id="usersView" class="view">
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">Users · Role Management</p>
+        <h3>Users — Sirf Admin Control</h3>
+        <p class="result-text">Admin hi decide karta hai: kaun sa user add/edit/delete hoga, aur kis ko kaun si permission milegi. Har user ke liye neeche checkboxes se restrictions lagao.</p>
+      </div>
+      <button class="primary" id="addUserBtn2">Add User</button>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <input type="search" id="userSearch" placeholder="Search name ya email..." autocomplete="off" style="flex:1 1 220px;">
+      <select id="userRoleFilter" style="flex:0 1 180px;">
+        <option value="">Sab Roles</option>
+        <option value="super_admin">Super Admin</option>
+        <option value="manager">Manager</option>
+        <option value="team_leader">Team Leader</option>
+        <option value="agent">Agent</option>
+        <option value="auditor">Auditor</option>
+        <option value="hr">HR</option>
+      </select>
+      <select id="userStatusFilter" style="flex:0 1 160px;">
+        <option value="">Sab Status</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
+      </select>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th><th>2FA</th><th>Permissions</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="userTable2"></tbody>
+      </table>
+    </div>
+    <p class="result-text" id="userTableStatus" style="margin-top:8px;"></p>
+  </section>
+</section>

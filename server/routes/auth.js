@@ -8,6 +8,7 @@ const config = require("../config");
 const { query } = require("../db/postgres");
 const { validatePassword, getClientIp, hashToken } = require("../utils/security");
 const { authenticate, invalidateSessionCache, clearUserSessionCache } = require("../middleware/auth");
+const { effectivePermissions, normalizePermissions } = require("../utils/permissions");
 const router = express.Router();
 
 // Step 1: Email + Password
@@ -43,7 +44,7 @@ router.post("/login", async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: false, branch_id: user.branch_id }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: false, branch_id: user.branch_id, permissions: normalizePermissions(user.permissions), effectivePermissions: effectivePermissions({ ...user, permissions: normalizePermissions(user.permissions) }) }
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -78,7 +79,7 @@ router.post("/login/2fa", async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: true, branch_id: user.branch_id }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, totpEnabled: true, branch_id: user.branch_id, permissions: normalizePermissions(user.permissions), effectivePermissions: effectivePermissions({ ...user, permissions: normalizePermissions(user.permissions) }) }
     });
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });

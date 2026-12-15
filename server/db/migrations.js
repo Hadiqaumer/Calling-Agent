@@ -815,6 +815,11 @@ const migrations = [
     CREATE INDEX IF NOT EXISTS idx_call_scripts_category ON call_scripts(category);
     CREATE INDEX IF NOT EXISTS idx_call_scripts_created_by ON call_scripts(created_by);`
   },
+  {
+    id: 56,
+    name: "add_user_permissions",
+    sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}'::jsonb;`
+  },
 ];
 
 async function runMigrations() {

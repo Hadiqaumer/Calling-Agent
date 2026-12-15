@@ -2,7 +2,7 @@ const express = require("express");
 const multer = require("multer");
 const XLSX = require("xlsx");
 const { query } = require("../db/postgres");
-const { authenticate, requireRole } = require("../middleware/auth");
+const { authenticate, requireRole, requirePermission } = require("../middleware/auth");
 const { getClientIp } = require("../utils/security");
 const config = require("../config");
 const { getTransporter } = require("../utils/email");
@@ -917,7 +917,7 @@ router.put("/:id", requireRole("super_admin", "manager", "team_leader"), async (
   }
 });
 
-router.post("/import", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
+router.post("/import", requirePermission("import_leads"), async (req, res) => {
   const { rows: csvRows, campaignName, branch_id, distributeToAgents } = req.body;
   if (!csvRows || !Array.isArray(csvRows) || csvRows.length < 2) {
     return res.status(400).json({ error: "CSV needs header and data" });
@@ -1043,7 +1043,7 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
     });
 
     // POST /leads/import-file - Import leads from CSV/Excel file upload
-    router.post("/import-file", requireRole("super_admin", "manager", "team_leader"), importUpload, async (req, res) => {
+    router.post("/import-file", requirePermission("import_leads"), importUpload, async (req, res) => {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
@@ -1202,7 +1202,7 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
       }
     });
 
-    router.delete("/:id", requireRole("super_admin", "manager"), async (req, res) => {
+    router.delete("/:id", requirePermission("delete_leads"), async (req, res) => {
   try {
     const { rowCount } = await query("DELETE FROM leads WHERE id = $1", [req.params.id]);
     res.json({ deleted: rowCount });
