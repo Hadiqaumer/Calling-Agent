@@ -141,28 +141,41 @@ const API = {
       method: "POST",
       body: JSON.stringify({ rows, campaignName, branch_id: branchId || null, distributeToAgents: !!distributeToAgents })
     }),
-    importFile: async (files) => {
-      const formData = new FormData();
-      Array.from(files).forEach(f => formData.append("files", f));
-      const response = await fetch(`${API_BASE}/api/leads/import-file`, {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${getToken()}` },
-        body: formData
-      });
-      if (response.status === 401) {
-        localStorage.removeItem("leadguard_token");
-        localStorage.removeItem("leadguard_user");
-        window.location.href = "/login.html";
-        throw new Error("Session expired");
+    importFile: async (input) => {
+      const files = Array.from(input && typeof input.length === "number" ? input : [input]).filter(Boolean);
+      let merged = null;
+      for (const f of files) {
+        const formData = new FormData();
+        formData.append("file", f);
+        const response = await fetch(`${API_BASE}/api/leads/import-file`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${getToken()}` },
+          body: formData
+        });
+        if (response.status === 401) {
+          localStorage.removeItem("leadguard_token");
+          localStorage.removeItem("leadguard_user");
+          window.location.href = "/login.html";
+          throw new Error("Session expired");
+        }
+        const data = response.headers.get("content-type")?.includes("application/json")
+          ? await response.json()
+          : await response.text();
+        if (!response.ok) {
+          throw new Error(data.error || data.message || `HTTP ${response.status}`);
+        }
+        if (!merged) {
+          merged = { ...data };
+        } else {
+          for (const k of ["imported", "skipped", "duplicate", "invalid", "dncSkipped", "distributed"]) {
+            merged[k] = (merged[k] || 0) + (data[k] || 0);
+          }
+          merged.message = `${merged.imported} leads imported. ${merged.skipped} skipped.`;
+        }
       }
-      const data = response.headers.get("content-type")?.includes("application/json")
-        ? await response.json()
-        : await response.text();
-      if (!response.ok) {
-        throw new Error(data.error || data.message || `HTTP ${response.status}`);
-      }
-      return data;
+      return merged || { imported: 0, skipped: 0, duplicate: 0, invalid: 0, dncSkipped: 0, distributed: 0, message: "No files imported." };
     },
+    export: (params) => API.export.entity("leads", params),
     delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
   },
   calls: {
@@ -398,6 +411,9 @@ const API = {
     delete: (id) => api(`/feed-categories/${encodeURIComponent(id)}`, { method: "DELETE" })
   },
   export: {
+    entity: (entity, params) => fetch(`${API_BASE}/api/export/${entity}?${new URLSearchParams(params || {}).toString()}`, {
+      headers: { "Authorization": `Bearer ${getToken()}` }
+    }),
     leads: (params) => {
       const qs = new URLSearchParams(params).toString();
       return fetch(`${API_BASE}/api/export/leads?${qs}`, {

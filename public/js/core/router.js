@@ -5,7 +5,7 @@ const VIEW_REGISTRY = {
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
   leadsView: { html: "/views/enquiry.html?v=6", script: "/js/modules/enquiry.js?v=6" },
   submittedEnquiriesView: { html: "/views/submitted-enquiries.html?v=6", script: "/js/modules/submitted-enquiries.js?v=6" },
-  dataView: { html: "/views/data.html?v=9", script: "/js/modules/data.js?v=9" },
+  dataView: { html: "/views/data.html?v=10", script: "/js/modules/data.js?v=10" },
   notesView: { html: "/views/notes.html?v=1", script: "/js/modules/notes.js?v=1" },
   remindersView: { html: "/views/reminders.html?v=1", script: "/js/modules/personal-reminders.js?v=1" },
   scriptsView: { html: "/views/scripts.html?v=1", script: "/js/modules/scripts.js?v=1" },

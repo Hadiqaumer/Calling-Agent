@@ -156,8 +156,69 @@
               </select>
             </label>
           </div>
+          <div class="grid-2">
+            <label class="field">
+              <span>Search (phone, name, email, city)</span>
+              <input type="text" id="exportSearch" placeholder="Search...">
+            </label>
+            <label class="field">
+              <span>Campaign</span>
+              <select id="exportCampaignFilter">
+                <option value="">All Campaigns</option>
+              </select>
+            </label>
+          </div>
           <button type="button" class="primary" id="btnExportLeads">Export CSV</button>
           <div id="exportStatus" class="result-text" role="status" aria-live="polite"></div>
+        </div>
+        <div class="export-panel" style="margin-top:20px;">
+          <h4>Export Other Tables</h4>
+          <p class="result-text">Users, Campaigns, Attempts, Calls, Locations, Packages, Discounts aur Offers — filter laga kar CSV download karein.</p>
+          <div class="grid-2" style="margin-top:16px;">
+            <label class="field">
+              <span>Table</span>
+              <select id="otherExportEntity">
+                <option value="campaigns">Campaigns</option>
+                <option value="attempts">Attempts</option>
+                <option value="calls">Calls</option>
+                <option value="locations">Locations</option>
+                <option value="packages">Packages</option>
+                <option value="discounts">Discounts</option>
+                <option value="offers">Offers</option>
+                <option value="users" id="otherExportUsersOption">Users</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Search</span>
+              <input type="text" id="otherExportSearch" placeholder="Search...">
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field" id="otherExportStatusWrap">
+              <span id="otherExportStatusLabel">Status</span>
+              <select id="otherExportStatusFilter"></select>
+            </label>
+            <label class="field" id="otherExportActiveWrap" hidden>
+              <span>Active</span>
+              <select id="otherExportActiveFilter">
+                <option value="">All</option>
+                <option value="true">Active only</option>
+                <option value="false">Inactive only</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid-2" id="otherExportDates">
+            <label class="field">
+              <span>Date From</span>
+              <input type="date" id="otherExportDateFrom">
+            </label>
+            <label class="field">
+              <span>Date To</span>
+              <input type="date" id="otherExportDateTo">
+            </label>
+          </div>
+          <button type="button" class="primary" id="btnExportOther">Export CSV</button>
+          <div id="otherExportStatus" class="result-text" role="status" aria-live="polite"></div>
         </div>
       </div>
     </div>

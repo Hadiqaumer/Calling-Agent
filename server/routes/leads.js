@@ -21,7 +21,7 @@ const documentUpload = multer({
 const importUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024,
+    fileSize: 25 * 1024 * 1024,
     files: 1
   }
 }).single("file");
@@ -1109,6 +1109,7 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
 
         let imported = 0, skipped = 0, duplicate = 0, invalid = 0, dncSkipped = 0;
         const importedLeadIds = [];
+        const toInsert = [];
 
         for (let i = startIdx; i < csvRows.length; i++) {
           const row = csvRows[i];
@@ -1134,31 +1135,53 @@ router.post("/import", requireRole("super_admin", "manager", "team_leader"), asy
           const source = sourceIdx >= 0 ? String(row[sourceIdx] || "").trim() : "import";
           const notes = notesIdx >= 0 ? String(row[notesIdx] || "").trim() : null;
 
-          const { rows: leadRows } = await query(
-            `INSERT INTO leads (phone, name, city, source, notes, campaign_id, branch_id, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'new')
-             RETURNING id`,
-            [phone, name, city, source, notes, campaignId, targetBranchId]
-          );
-          const leadId = leadRows[0].id;
-          importedLeadIds.push(leadId);
-          imported++;
+          toInsert.push({ phone, name, city, source, notes });
           existing.add(phone);
         }
 
-        // Distribute imported leads to agents
+        const IMPORT_BATCH = 500;
+        for (let start = 0; start < toInsert.length; start += IMPORT_BATCH) {
+          const batch = toInsert.slice(start, start + IMPORT_BATCH);
+          const values = [];
+          const params = [];
+          batch.forEach((lead, rowIdx) => {
+            const base = rowIdx * 7;
+            values.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, 'new')`);
+            params.push(lead.phone, lead.name, lead.city, lead.source, lead.notes, campaignId, targetBranchId);
+          });
+          const { rows: insertedRows } = await query(
+            `INSERT INTO leads (phone, name, city, source, last_note, campaign_id, branch_id, status)
+             VALUES ${values.join(", ")}
+             RETURNING id, phone`,
+            params
+          );
+          const idByPhone = new Map(insertedRows.map(r => [r.phone, r.id]));
+          for (const lead of batch) {
+            const leadId = idByPhone.get(lead.phone);
+            if (leadId) importedLeadIds.push(leadId);
+          }
+          imported += insertedRows.length;
+        }
+
+        // Distribute imported leads to agents (chunked)
         let distributed = 0;
         if (agents.length > 0 && importedLeadIds.length > 0) {
-          for (let i = 0; i < importedLeadIds.length; i++) {
-            const agentId = agents[i % agents.length];
-            const leadId = importedLeadIds[i];
+          for (let start = 0; start < importedLeadIds.length; start += IMPORT_BATCH) {
+            const batch = importedLeadIds.slice(start, start + IMPORT_BATCH);
+            const values = [];
+            const params = [];
+            batch.forEach((leadId, rowIdx) => {
+              const base = rowIdx * 3;
+              values.push(`($${base + 1}, $${base + 2}, $${base + 3}, 'assigned')`);
+              params.push(leadId, agents[(start + rowIdx) % agents.length], req.user.id);
+            });
             await query(
               `INSERT INTO lead_assignments (lead_id, agent_id, assigned_by, status)
-               VALUES ($1, $2, $3, 'assigned')
+               VALUES ${values.join(", ")}
                ON CONFLICT (lead_id, agent_id) DO UPDATE SET status = 'assigned', assigned_at = CURRENT_TIMESTAMP`,
-              [leadId, agentId, req.user.id]
+              params
             );
-            distributed++;
+            distributed += batch.length;
           }
         }
 

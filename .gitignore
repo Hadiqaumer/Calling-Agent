@@ -27,3 +27,4 @@ ecosystem.config.js
 
 # Data
 data/*.db
+.neon

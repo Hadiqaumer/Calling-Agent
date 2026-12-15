@@ -71,6 +71,22 @@ async function populateDataAgentFilter() {
   }
 }
 
+async function populateExportCampaigns() {
+  const select = document.querySelector("#exportCampaignFilter");
+  if (!select) return;
+  try {
+    const campaigns = await API.campaigns.list();
+    const rows = Array.isArray(campaigns) ? campaigns : (campaigns.rows || []);
+    const currentVal = select.value;
+    select.innerHTML = '<option value="">All Campaigns</option>' + rows.map(c =>
+      `<option value="${c.id}">${escapeHtml(c.name)}</option>`
+    ).join("");
+    select.value = currentVal;
+  } catch (e) {
+    console.error("Load campaigns for export filter error:", e);
+  }
+}
+
 // Dropdown functionality
 function initAddFeedDropdown() {
   const dropdown = document.querySelector("#addFeedDropdown");
@@ -194,6 +210,8 @@ function switchTab(tabName) {
     loadCategories();
   } else if (tabName === "exports") {
     populateDataAgentFilter(); // Refresh agent filter for export
+    populateExportCampaigns();
+    refreshOtherExportPanel();
   }
 }
 
@@ -487,34 +505,50 @@ async function handleImport() {
     statusEl.style.color = "var(--danger)";
   }
 }
-
 // Export functionality
+async function downloadExportCsv(responsePromise, filename) {
+  const res = await responsePromise;
+  if (!res.ok) {
+    let msg = `Export failed (HTTP ${res.status})`;
+    try { msg = (await res.json()).error || msg; } catch {}
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 async function handleExport() {
   const dateFrom = document.querySelector("#exportDateFrom")?.value;
   const dateTo = document.querySelector("#exportDateTo")?.value;
   const status = document.querySelector("#exportStatusFilter")?.value;
   const assignedTo = document.querySelector("#exportAgentFilter")?.value;
+  const search = document.querySelector("#exportSearch")?.value.trim();
+  const campaignId = document.querySelector("#exportCampaignFilter")?.value;
 
   const params = {};
   if (dateFrom) params.date_from = dateFrom;
   if (dateTo) params.date_to = dateTo;
   if (status) params.status = status;
   if (assignedTo) params.assigned_to = assignedTo;
+  if (search) params.search = search;
+  if (campaignId) params.campaign_id = campaignId;
 
   const statusEl = document.querySelector("#exportStatus");
   statusEl.textContent = "Preparing export...";
   statusEl.style.color = "var(--muted)";
 
   try {
-    const blob = await API.leads.export(params);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `leads-export-${new Date().toISOString().split("T")[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    await downloadExportCsv(
+      API.leads.export(params),
+      `leads-export-${new Date().toISOString().split("T")[0]}.csv`
+    );
     statusEl.textContent = "Export downloaded successfully";
     statusEl.style.color = "var(--success)";
   } catch (err) {
@@ -523,6 +557,74 @@ async function handleExport() {
   }
 }
 
+// Export other tables (users, campaigns, attempts, calls, locations, packages, discounts, offers)
+const OTHER_EXPORT_CONFIG = {
+  campaigns: { statusParam: "status", label: "Status", options: [["", "All"], ["active", "Active"], ["paused", "Paused"], ["archived", "Archived"]], dates: true },
+  attempts: { statusParam: "status", label: "Status", options: [["", "All"], ["not_answered", "Not Answered"], ["busy", "Busy"], ["callback", "Callback"], ["interested", "Interested"], ["converted", "Converted"], ["not_interested", "Not Interested"], ["wrong_number", "Wrong Number"], ["do_not_call", "Do Not Call"]], dates: true },
+  calls: { statusParam: "status", label: "Status", options: [["", "All"], ["answered", "Connected"], ["missed", "Missed"], ["declined", "Declined"]], dates: true },
+  locations: { statusParam: null, dates: false },
+  packages: { statusParam: null, active: true, dates: false },
+  discounts: { statusParam: null, active: true, dates: false },
+  offers: { statusParam: null, active: true, dates: false },
+  users: { statusParam: "role", label: "Role", options: [["", "All Roles"], ["super_admin", "Super Admin"], ["manager", "Manager"], ["team_leader", "Team Leader"], ["agent", "Agent"], ["hr", "HR"], ["auditor", "Auditor"]], active: true, dates: true }
+};
+
+function refreshOtherExportPanel() {
+  const entity = document.querySelector("#otherExportEntity")?.value || "campaigns";
+  const cfg = OTHER_EXPORT_CONFIG[entity] || OTHER_EXPORT_CONFIG.campaigns;
+  const statusWrap = document.querySelector("#otherExportStatusWrap");
+  const statusLabel = document.querySelector("#otherExportStatusLabel");
+  const statusSelect = document.querySelector("#otherExportStatusFilter");
+  if (statusWrap) statusWrap.hidden = !cfg.statusParam;
+  if (statusLabel) statusLabel.textContent = cfg.label || "Status";
+  if (statusSelect && cfg.statusParam) {
+    statusSelect.innerHTML = cfg.options.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  }
+  const activeWrap = document.querySelector("#otherExportActiveWrap");
+  if (activeWrap) activeWrap.hidden = !cfg.active;
+  const datesWrap = document.querySelector("#otherExportDates");
+  if (datesWrap) datesWrap.style.display = cfg.dates ? "" : "none";
+}
+
+async function handleOtherExport() {
+  const entity = document.querySelector("#otherExportEntity")?.value;
+  const cfg = OTHER_EXPORT_CONFIG[entity];
+  const statusEl = document.querySelector("#otherExportStatus");
+  if (!entity || !cfg || !statusEl) return;
+
+  const params = {};
+  const search = document.querySelector("#otherExportSearch")?.value.trim();
+  if (search) params.search = search;
+  if (cfg.statusParam) {
+    const v = document.querySelector("#otherExportStatusFilter")?.value;
+    if (v) params[cfg.statusParam] = v;
+  }
+  if (cfg.active) {
+    const v = document.querySelector("#otherExportActiveFilter")?.value;
+    if (v) params.active = v;
+  }
+  if (cfg.dates) {
+    const df = document.querySelector("#otherExportDateFrom")?.value;
+    const dt = document.querySelector("#otherExportDateTo")?.value;
+    if (df) params.date_from = df;
+    if (dt) params.date_to = dt;
+  }
+
+  statusEl.textContent = "Preparing export...";
+  statusEl.style.color = "var(--muted)";
+
+  try {
+    await downloadExportCsv(
+      API.export.entity(entity, params),
+      `${entity}-export-${new Date().toISOString().split("T")[0]}.csv`
+    );
+    statusEl.textContent = "Export downloaded successfully";
+    statusEl.style.color = "var(--success)";
+  } catch (err) {
+    statusEl.textContent = `Export failed: ${err.message}`;
+    statusEl.style.color = "var(--danger)";
+  }
+}
 window.ViewControllers.dataView = {
   init() {
     // Search and filter handlers
@@ -557,10 +659,16 @@ window.ViewControllers.dataView = {
 
     // Category button
     document.querySelector("#btnAddCategory")?.addEventListener("click", () => showAddCategoryModal());
-
     // Import/Export handlers
+
     document.querySelector("#btnImportLeads")?.addEventListener("click", handleImport);
     document.querySelector("#btnExportLeads")?.addEventListener("click", handleExport);
+    document.querySelector("#btnExportOther")?.addEventListener("click", handleOtherExport);
+    document.querySelector("#otherExportEntity")?.addEventListener("change", refreshOtherExportPanel);
+    if (typeof currentUser !== "undefined" && currentUser?.role !== "super_admin") {
+      document.querySelector("#otherExportUsersOption")?.remove();
+    }
+    refreshOtherExportPanel();
   },
   render() {
     populateDataAgentFilter();
