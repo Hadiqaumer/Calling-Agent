@@ -135,6 +135,19 @@ function buildLeadsExport(q) {
   if (q.source) addEq(ctx, "l.source", String(q.source));
   addDateRange(ctx, "l.created_at", q.date_from, q.date_to);
   addSearch(ctx, ["l.phone", "l.name", "l.email", "l.city"], q.search);
+  if (q.phone) addSearch(ctx, ["l.phone"], String(q.phone));
+  if (q.name) addSearch(ctx, ["l.name"], String(q.name));
+  if (q.city) addSearch(ctx, ["l.city"], String(q.city));
+  const minAttempts = parseInt(q.min_attempts || "", 10);
+  if (Number.isFinite(minAttempts) && minAttempts >= 0) {
+    ctx.params.push(minAttempts);
+    ctx.conditions.push(`l.attempts >= $${ctx.params.length}`);
+  }
+  const maxAttempts = parseInt(q.max_attempts || "", 10);
+  if (Number.isFinite(maxAttempts) && maxAttempts >= 0) {
+    ctx.params.push(maxAttempts);
+    ctx.conditions.push(`l.attempts <= $${ctx.params.length}`);
+  }
 
   const headers = ["phone", "name", "email", "city", "source", "status", "attempts", "last_note", "campaign_name", "assigned_agent", "area", "zone_name", "already_package", "created_at"];
   return {

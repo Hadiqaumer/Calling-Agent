@@ -6,9 +6,11 @@ const campaignLeadsLimit2 = 20;
 function currentCampaignFilters2() {
   const params = {};
   const search = document.querySelector("#campaignSearch2")?.value?.trim();
+  const status = document.querySelector("#campaignStatusFilter2")?.value || "";
   const dateFrom = document.querySelector("#campaignDateFrom2")?.value || "";
   const dateTo = document.querySelector("#campaignDateTo2")?.value || "";
   if (search) params.search = search;
+  if (status) params.status = status;
   if (dateFrom) params.date_from = dateFrom;
   if (dateTo) params.date_to = dateTo;
   return params;
@@ -17,13 +19,21 @@ function currentCampaignFilters2() {
 function currentLeadFilters2() {
   const params = {};
   const campaignId = document.querySelector("#campaignFilterSelect2")?.value || "";
-  const search = document.querySelector("#campaignLeadSearch2")?.value?.trim();
-  const status = document.querySelector("#campaignLeadStatus2")?.value || "";
+  const assignedTo = document.querySelector("#campaignLeadAgent2")?.value || "";
+  const phone = document.querySelector("#campaignLeadPhone2")?.value?.trim();
+  const name = document.querySelector("#campaignLeadName2")?.value?.trim();
+  const city = document.querySelector("#campaignLeadCity2")?.value?.trim();
   const dateFrom = document.querySelector("#campaignLeadDateFrom2")?.value || "";
   const dateTo = document.querySelector("#campaignLeadDateTo2")?.value || "";
+  const minAttempts = document.querySelector("#campaignLeadMinAttempts2")?.value || "";
+  const maxAttempts = document.querySelector("#campaignLeadMaxAttempts2")?.value || "";
   if (campaignId) params.campaign_id = campaignId;
-  if (search) params.search = search;
-  if (status) params.status = status;
+  if (assignedTo) params.assigned_to = assignedTo;
+  if (phone) params.phone = phone;
+  if (name) params.name = name;
+  if (city) params.city = city;
+  if (minAttempts !== "") params.min_attempts = minAttempts;
+  if (maxAttempts !== "") params.max_attempts = maxAttempts;
   if (dateFrom) params.date_from = dateFrom;
   if (dateTo) params.date_to = dateTo;
   return params;
@@ -42,6 +52,16 @@ async function populateCampaignFilter2() {
   } catch (e) {
     console.error("Campaign filter options load failed:", e);
   }
+}
+
+function populateLeadAgents2(agents) {
+  const sel = document.querySelector("#campaignLeadAgent2");
+  if (!sel || !Array.isArray(agents)) return;
+  const current = sel.value;
+  sel.innerHTML = `<option value="">All Agents</option>` + agents.map(a =>
+    `<option value="${a.id}">${escapeHtml(a.name)}</option>`
+  ).join("");
+  if (current && agents.some(a => a.id === current)) sel.value = current;
 }
 
 async function loadCampaigns2() {
@@ -84,6 +104,7 @@ async function loadCampaignLeads2() {
   try {
     const params = { ...currentLeadFilters2(), page: campaignLeadsPage2, limit: campaignLeadsLimit2 };
     const data = await API.campaigns.allLeads(params);
+    populateLeadAgents2(data.agents);
     campaignLeadsTotal2 = data.total || 0;
     const totalPages = Math.max(1, Math.ceil(campaignLeadsTotal2 / campaignLeadsLimit2));
     if (campaignLeadsPage2 > totalPages) {
@@ -203,7 +224,7 @@ window.ViewControllers.campaignsView = {
     const exportLeadsBtn = document.querySelector("#btnExportCampaignLeads2");
     if (exportLeadsBtn && !hasPermission("export_leads")) exportLeadsBtn.style.display = "none";
 
-    ["#campaignSearch2", "#campaignDateFrom2", "#campaignDateTo2"].forEach(sel => {
+    ["#campaignSearch2", "#campaignStatusFilter2", "#campaignDateFrom2", "#campaignDateTo2"].forEach(sel => {
       const el = document.querySelector(sel);
       el?.addEventListener("input", loadCampaigns2);
       el?.addEventListener("change", loadCampaigns2);
@@ -211,23 +232,24 @@ window.ViewControllers.campaignsView = {
 
     document.querySelector("#campaignResetFilters2")?.addEventListener("click", () => {
       const s = document.querySelector("#campaignSearch2"); if (s) s.value = "";
+      const st = document.querySelector("#campaignStatusFilter2"); if (st) st.value = "";
       const df = document.querySelector("#campaignDateFrom2"); if (df) df.value = "";
       const dt = document.querySelector("#campaignDateTo2"); if (dt) dt.value = "";
       loadCampaigns2();
     });
 
-    ["#campaignLeadSearch2", "#campaignLeadStatus2", "#campaignFilterSelect2", "#campaignLeadDateFrom2", "#campaignLeadDateTo2"].forEach(sel => {
+    ["#campaignLeadPhone2", "#campaignLeadName2", "#campaignLeadCity2", "#campaignLeadAgent2", "#campaignFilterSelect2", "#campaignLeadDateFrom2", "#campaignLeadDateTo2", "#campaignLeadMinAttempts2", "#campaignLeadMaxAttempts2"].forEach(sel => {
       const el = document.querySelector(sel);
       el?.addEventListener("input", () => { campaignLeadsPage2 = 1; loadCampaignLeads2(); });
       el?.addEventListener("change", () => { campaignLeadsPage2 = 1; loadCampaignLeads2(); });
     });
 
     document.querySelector("#campaignLeadReset2")?.addEventListener("click", () => {
-      const s = document.querySelector("#campaignLeadSearch2"); if (s) s.value = "";
+      ["#campaignLeadPhone2", "#campaignLeadName2", "#campaignLeadCity2", "#campaignLeadDateFrom2", "#campaignLeadDateTo2", "#campaignLeadMinAttempts2", "#campaignLeadMaxAttempts2"].forEach(sel => {
+        const el = document.querySelector(sel); if (el) el.value = "";
+      });
       const c = document.querySelector("#campaignFilterSelect2"); if (c) c.value = "";
-      const st = document.querySelector("#campaignLeadStatus2"); if (st) st.value = "";
-      const df = document.querySelector("#campaignLeadDateFrom2"); if (df) df.value = "";
-      const dt = document.querySelector("#campaignLeadDateTo2"); if (dt) dt.value = "";
+      const ag = document.querySelector("#campaignLeadAgent2"); if (ag) ag.value = "";
       campaignLeadsPage2 = 1;
       loadCampaignLeads2();
     });

@@ -1,18 +1,22 @@
 <section id="campaignsView" class="view">
   <style>
-    .camp-filters{display:grid;grid-template-columns:1.5fr 1.3fr .9fr .85fr .85fr auto;gap:10px;align-items:end;margin-bottom:14px}
+    .camp-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:end;margin-bottom:14px}
     .camp-filters .field{margin:0;min-width:0}
     .camp-filters input,.camp-filters select{width:100%;box-sizing:border-box}
     .camp-f-actions{display:flex;gap:8px}
+    .camp-filters-sheets{display:grid;grid-template-columns:1.6fr .9fr .9fr .9fr auto;gap:10px;align-items:end;margin-bottom:14px}
+    .camp-filters-sheets .field{margin:0;min-width:0}
+    .camp-filters-sheets input,.camp-filters-sheets select{width:100%;box-sizing:border-box}
     .camp-leads-table{min-width:780px}
     @media(max-width:1000px){
-      .camp-filters{grid-template-columns:1fr 1fr}
-      .camp-f-search{grid-column:span 2}
-      .camp-f-actions{grid-column:span 2}
+      .camp-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+      .camp-filters-sheets{grid-template-columns:1fr 1fr}
     }
     @media(max-width:560px){
-      .camp-filters{grid-template-columns:1fr}
-      .camp-f-search,.camp-f-actions{grid-column:span 1}
+      .camp-filters{grid-template-columns:1fr 1fr}
+      .camp-filters-sheets{grid-template-columns:1fr}
+      .camp-f-actions{grid-column:span 2}
+      .camp-filters-sheets .camp-f-actions{grid-column:span 1}
       .camp-f-actions button{flex:1 1 auto}
     }
   </style>
@@ -23,33 +27,25 @@
       <div>
         <p class="eyebrow">Campaigns · Leads Data</p>
         <h3>All Campaigns ki Leads</h3>
-        <p class="result-text" id="campaignLeadsMeta2">Saari campaigns ka data automatically yahan show ho raha hai. Uper se campaign, search, status ya date filter lagao.</p>
+        <p class="result-text" id="campaignLeadsMeta2">Saari campaigns ka data automatically yahan show ho raha hai. Uper se campaign, agent, phone/name/city, attempts ya date filter lagao.</p>
       </div>
       <button class="primary" id="btnExportCampaignLeads2">Export (Filtered)</button>
     </div>
 
     <div class="camp-filters">
-      <label class="field camp-f-search"><span>Search</span><input type="search" id="campaignLeadSearch2" placeholder="Phone, name, city..." autocomplete="off"></label>
       <label class="field"><span>Campaign</span>
         <select id="campaignFilterSelect2"><option value="">All Campaigns</option></select>
       </label>
-      <label class="field"><span>Status</span>
-        <select id="campaignLeadStatus2">
-          <option value="">All Status</option>
-          <option value="new">New</option>
-          <option value="locked">Locked</option>
-          <option value="in_progress">In Progress</option>
-          <option value="converted">Converted</option>
-          <option value="closed">Closed</option>
-          <option value="interested">Interested</option>
-          <option value="retry_scheduled">Retry Scheduled</option>
-          <option value="callback_scheduled">Callback Scheduled</option>
-          <option value="do_not_call">Do Not Call</option>
-          <option value="invalid">Invalid</option>
-        </select>
+      <label class="field"><span>Assigned Agent</span>
+        <select id="campaignLeadAgent2"><option value="">All Agents</option></select>
       </label>
+      <label class="field"><span>Phone</span><input type="search" id="campaignLeadPhone2" placeholder="Phone number..." autocomplete="off"></label>
+      <label class="field"><span>Name</span><input type="search" id="campaignLeadName2" placeholder="Lead name..." autocomplete="off"></label>
+      <label class="field"><span>City</span><input type="search" id="campaignLeadCity2" placeholder="City..." autocomplete="off"></label>
       <label class="field"><span>Date From</span><input type="date" id="campaignLeadDateFrom2"></label>
       <label class="field"><span>Date To</span><input type="date" id="campaignLeadDateTo2"></label>
+      <label class="field"><span>Min Attempts</span><input type="number" id="campaignLeadMinAttempts2" min="0" step="1" placeholder="Min"></label>
+      <label class="field"><span>Max Attempts</span><input type="number" id="campaignLeadMaxAttempts2" min="0" step="1" placeholder="Max"></label>
       <div class="camp-f-actions"><button type="button" id="campaignLeadReset2">Reset</button></div>
     </div>
 
@@ -80,8 +76,16 @@
       <button class="primary" id="addCampaignBtn2">Add Campaign</button>
     </div>
 
-    <div class="camp-filters" style="grid-template-columns:1.6fr .9fr .9fr auto;">
+    <div class="camp-filters-sheets">
       <label class="field"><span>Search</span><input type="search" id="campaignSearch2" placeholder="Campaign name..." autocomplete="off"></label>
+      <label class="field"><span>Status</span>
+        <select id="campaignStatusFilter2">
+          <option value="">All Status</option>
+          <option value="active">Active</option>
+          <option value="paused">Paused</option>
+          <option value="archived">Archived</option>
+        </select>
+      </label>
       <label class="field"><span>From</span><input type="date" id="campaignDateFrom2"></label>
       <label class="field"><span>To</span><input type="date" id="campaignDateTo2"></label>
       <div class="camp-f-actions"><button type="button" id="campaignResetFilters2">Reset</button></div>

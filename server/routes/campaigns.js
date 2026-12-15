@@ -73,6 +73,14 @@ async function listCampaignLeads(req, res) {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || "20", 10) || 20));
   const search = String(req.query.search || "").trim();
   const status = String(req.query.status || "").trim();
+  const phone = String(req.query.phone || "").trim();
+  const name = String(req.query.name || "").trim();
+  const city = String(req.query.city || "").trim();
+  const assignedTo = req.query.assigned_to && uuidPattern.test(String(req.query.assigned_to)) ? String(req.query.assigned_to) : null;
+  const minAttemptsRaw = parseInt(req.query.min_attempts || "", 10);
+  const maxAttemptsRaw = parseInt(req.query.max_attempts || "", 10);
+  const minAttempts = Number.isFinite(minAttemptsRaw) && minAttemptsRaw >= 0 ? minAttemptsRaw : null;
+  const maxAttempts = Number.isFinite(maxAttemptsRaw) && maxAttemptsRaw >= 0 ? maxAttemptsRaw : null;
   const dateFrom = String(req.query.date_from || "").trim();
   const dateTo = String(req.query.date_to || "").trim();
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -113,6 +121,30 @@ async function listCampaignLeads(req, res) {
       params.push(`%${search}%`);
       conditions.push(`(l.phone ILIKE $${params.length} OR l.name ILIKE $${params.length} OR l.email ILIKE $${params.length} OR l.city ILIKE $${params.length})`);
     }
+    if (phone) {
+      params.push(`%${phone}%`);
+      conditions.push(`l.phone ILIKE $${params.length}`);
+    }
+    if (name) {
+      params.push(`%${name}%`);
+      conditions.push(`l.name ILIKE $${params.length}`);
+    }
+    if (city) {
+      params.push(`%${city}%`);
+      conditions.push(`l.city ILIKE $${params.length}`);
+    }
+    if (assignedTo) {
+      params.push(assignedTo);
+      conditions.push(`l.assigned_to = $${params.length}`);
+    }
+    if (minAttempts !== null) {
+      params.push(minAttempts);
+      conditions.push(`l.attempts >= $${params.length}`);
+    }
+    if (maxAttempts !== null) {
+      params.push(maxAttempts);
+      conditions.push(`l.attempts <= $${params.length}`);
+    }
     if (dateFrom && datePattern.test(dateFrom)) {
       params.push(dateFrom);
       conditions.push(`l.created_at >= $${params.length}::date`);
@@ -142,7 +174,11 @@ async function listCampaignLeads(req, res) {
       dataParams
     );
 
-    res.json({ campaign, rows, total, page, limit });
+    const { rows: agents } = await query(
+      "SELECT id, name FROM users WHERE role = 'agent' AND active = true ORDER BY name ASC"
+    );
+
+    res.json({ campaign, rows, total, page, limit, agents });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
