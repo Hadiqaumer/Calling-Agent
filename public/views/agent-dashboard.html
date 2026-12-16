@@ -1,40 +1,53 @@
-<section id="agentDashboardView" class="view">
-  <section class="panel agent-dashboard-welcome">
-    <img src="/images/Tech1.webp" alt="Tech Twist Lead Guard" style="height:56px;width:auto;max-width:150px;object-fit:contain;flex:0 0 auto;">
-    <div style="flex:1 1 auto;min-width:0;">
-      <p class="eyebrow">Your daily overview</p>
-      <h3>Welcome, <span id="agentDashboardName">Agent</span></h3>
-      <p id="agentDashboardDate" class="result-text"></p>
-      <p id="agentDashboardRole" class="result-text"></p>
+<section id="agentDashboardView" class="view" data-role-kind="team">
+  <section class="dash-hero">
+    <div class="dash-hero-main">
+      <p id="agentDashboardDate" class="eyebrow"></p>
+      <h1>Welcome, <span id="agentDashboardName">Agent</span></h1>
+      <p id="agentDashboardRole" class="dash-sub"></p>
+      <div class="dash-actions">
+        <button id="refreshAgentDashboard" type="button">Refresh overview</button>
+        <button type="button" class="primary agent-only-panel" data-agent-dashboard-next-call>Get next call</button>
+        <button type="button" data-agent-dashboard-view="agentView">Open Agent Desk</button>
+      </div>
     </div>
-    <button id="refreshAgentDashboard" type="button">Refresh overview</button>
+    <div id="dashInsight" class="dash-insight" hidden>
+      <div class="dash-insight-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1z"></path></svg>
+        Insight
+      </div>
+      <p id="dashInsightText"></p>
+    </div>
   </section>
 
   <p id="agentDashboardError" class="agent-dashboard-error" role="alert" hidden></p>
   <div id="agentDashboardMetrics" class="metric-grid agent-dashboard-metrics" aria-live="polite"></div>
 
-  <div class="agent-dashboard-columns">
-    <section class="panel agent-dashboard-goal agent-only-panel">
+  <div class="dash-bento">
+    <section class="panel dash-span-4 agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Daily goal</p>
           <h3>Call target progress</h3>
         </div>
       </div>
-      <p id="agentDailyGoalText" class="result-text">Set a daily call target to track progress.</p>
-      <div class="agent-goal-track" role="progressbar" aria-label="Daily call target progress" aria-valuemin="0" aria-valuemax="100">
-        <div id="agentDailyGoalProgress"></div>
-      </div>
-      <form id="agentDailyGoalForm" class="agent-goal-form">
-        <label for="agentDailyGoalInput">Your target calls per day</label>
-        <div>
-          <input id="agentDailyGoalInput" type="number" min="1" max="100000" step="1" required>
-          <button type="submit" class="primary">Save target</button>
+      <div class="dash-goal">
+        <div id="agentGoalRing" class="dash-ring" role="progressbar" aria-label="Daily call target progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--pct:0">
+          <div class="dash-ring-in"><b id="agentGoalPercent">0%</b><span id="agentGoalCounts">No target</span></div>
         </div>
-      </form>
+        <div class="dash-goal-side">
+          <p id="agentDailyGoalText" class="result-text">Set a daily call target to track progress.</p>
+          <form id="agentDailyGoalForm" class="agent-goal-form">
+            <label for="agentDailyGoalInput">Your target calls per day</label>
+            <div>
+              <input id="agentDailyGoalInput" type="number" min="1" max="100000" step="1" required>
+              <button type="submit" class="primary">Save target</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </section>
 
-    <section class="panel agent-only-panel">
+    <section class="panel dash-span-8 agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Week comparison</p>
@@ -43,32 +56,32 @@
       </div>
       <div id="agentWeeklyComparison" class="agent-weekly-comparison"></div>
     </section>
-  </div>
 
-  <div class="agent-dashboard-columns">
-    <section class="panel">
+    <section class="panel dash-span-7">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Day-wise trend</p>
           <h3>Call activity</h3>
         </div>
+        <div class="dash-legend">
+          <span><i style="background:#6247F5"></i>Converted</span>
+          <span><i style="background:#D8D4EE"></i>Other calls</span>
+        </div>
       </div>
-      <div id="agentActivityChart" class="agent-activity-chart" aria-label="Daily calls and conversions"></div>
+      <div id="agentActivityChart" class="dash-cols" aria-label="Daily calls and conversions"></div>
     </section>
 
-    <section class="panel">
+    <section class="panel dash-span-5">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Recent days</p>
           <h3>Call outcomes</h3>
         </div>
       </div>
-      <div id="agentStatusBreakdown" class="agent-status-breakdown"></div>
+      <div id="agentStatusBreakdown" class="dash-donut-wrap"></div>
     </section>
-  </div>
 
-  <div class="agent-dashboard-columns">
-    <section class="panel agent-only-panel">
+    <section class="panel dash-span-7 agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Today</p>
@@ -78,7 +91,7 @@
       <div id="agentHourlyActivity" class="agent-hourly-activity" aria-label="Calls by hour today"></div>
     </section>
 
-    <section class="panel agent-only-panel">
+    <section class="panel dash-span-5 agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Today</p>
@@ -87,10 +100,8 @@
       </div>
       <div id="agentPauseSummary" class="agent-dashboard-list"></div>
     </section>
-  </div>
 
-  <div class="agent-dashboard-columns agent-dashboard-followups">
-    <section class="panel">
+    <section class="panel dash-span-6 dash-fill-team">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Next two days</p>
@@ -100,7 +111,7 @@
       <div id="agentDashboardCallbacks" class="agent-dashboard-list"></div>
     </section>
 
-    <section class="panel agent-only-panel">
+    <section class="panel dash-span-6 agent-only-panel">
       <div class="panel-header">
         <div>
           <p class="eyebrow">Ready to retry</p>
@@ -109,59 +120,55 @@
       </div>
       <div id="agentDashboardRetries" class="agent-dashboard-list"></div>
     </section>
+
+    <section class="panel dash-span-12 manager-only-panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">User progress</p>
+          <h3>Team Progress</h3>
+        </div>
+        <div id="userProgressPeriod" class="dash-seg" role="group" aria-label="Period">
+          <button type="button" data-period="today" aria-pressed="false">Today</button>
+          <button type="button" data-period="week" aria-pressed="true">7 days</button>
+          <button type="button" data-period="month" aria-pressed="false">30 days</button>
+          <button type="button" data-period="all" aria-pressed="false">All</button>
+        </div>
+      </div>
+      <p id="userProgressSummary" class="result-text"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Agent</th><th>Calls</th><th>Converted</th><th>Conv %</th><th>Contact %</th><th>Today / Goal</th><th>Active leads</th><th>Last active</th><th>Last 7 days</th></tr>
+          </thead>
+          <tbody id="userProgressTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel dash-span-12 agent-only-panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Latest calls</p>
+          <h3>Recent activity</h3>
+        </div>
+      </div>
+      <div id="agentRecentActivity" class="agent-recent-activity"></div>
+    </section>
+
+    <section class="panel dash-span-12 agent-dashboard-quick-actions">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Shortcuts</p>
+          <h3>Quick actions</h3>
+        </div>
+      </div>
+      <div class="button-row">
+        <button type="button" data-agent-dashboard-view="followupsView">Open Follow-ups</button>
+        <button type="button" data-agent-dashboard-view="remindersView">Open My Reminders</button>
+        <button type="button" data-agent-dashboard-view="managerView">Open Manager</button>
+        <button type="button" data-agent-dashboard-view="campaignsView">Open Campaigns</button>
+        <button type="button" data-agent-dashboard-view="reportsView">Open Reports</button>
+      </div>
+    </section>
   </div>
-
-  <section class="panel manager-only-panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">User progress</p>
-        <h3>Team Progress</h3>
-      </div>
-      <label class="user-progress-period">Period
-        <select id="userProgressPeriod">
-          <option value="today">Today</option>
-          <option value="week" selected>Last 7 days</option>
-          <option value="month">Last 30 days</option>
-          <option value="all">All time</option>
-        </select>
-      </label>
-    </div>
-    <p id="userProgressSummary" class="result-text"></p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>#</th><th>Agent</th><th>Calls</th><th>Converted</th><th>Conv %</th><th>Contact %</th><th>Today / Goal</th><th>Active leads</th><th>Last active</th><th>Last 7 days</th></tr>
-        </thead>
-        <tbody id="userProgressTable"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="panel agent-only-panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Latest calls</p>
-        <h3>Recent activity</h3>
-      </div>
-    </div>
-    <div id="agentRecentActivity" class="agent-recent-activity"></div>
-  </section>
-
-  <section class="panel agent-dashboard-quick-actions">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Shortcuts</p>
-        <h3>Quick actions</h3>
-      </div>
-    </div>
-    <div class="button-row">
-      <button type="button" class="primary agent-only-panel" data-agent-dashboard-next-call>Get next call</button>
-      <button type="button" data-agent-dashboard-view="agentView">Open Agent Desk</button>
-      <button type="button" data-agent-dashboard-view="followupsView">Open Follow-ups</button>
-      <button type="button" data-agent-dashboard-view="remindersView">Open My Reminders</button>
-      <button type="button" data-agent-dashboard-view="managerView">Open Manager</button>
-      <button type="button" data-agent-dashboard-view="campaignsView">Open Campaigns</button>
-      <button type="button" data-agent-dashboard-view="reportsView">Open Reports</button>
-    </div>
-  </section>
 </section>
