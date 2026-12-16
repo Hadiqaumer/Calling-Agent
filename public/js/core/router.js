@@ -100,7 +100,11 @@ function updateNav() {
     const allowed = canAccess(btn.dataset.view);
     btn.disabled = !allowed;
     btn.classList.toggle("active", btn.dataset.view === activeView);
-    btn.style.display = allowed ? "" : "none";
+      btn.style.display = allowed ? "" : "none";
+  });
+  document.querySelectorAll("#mainNav .nav-group").forEach(group => {
+    const anyVisible = Array.from(group.querySelectorAll(".nav-button")).some(b => b.style.display !== "none");
+    group.style.display = anyVisible ? "" : "none";
   });
   document.querySelectorAll("#viewContainer .view").forEach(v => v.classList.toggle("active", v.id === activeView));
   const activeBtn = document.querySelector(`[data-view="${activeView}"]`);
