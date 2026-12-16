@@ -3,12 +3,57 @@ function agentDashboardCount(value) {
   return Number.isFinite(count) ? count : 0;
 }
 
+let dashboardPeriod = "week";
+
+const DASH_STATUS_COLORS = {
+  converted: "#6247F5",
+  interested: "#2DC4AE",
+  callback: "#F59E0B",
+  not_answered: "#B9B6D6",
+  busy: "#8B8AA8",
+  not_interested: "#E0489B",
+  wrong_number: "#64748B",
+  do_not_call: "#BE123C"
+};
+const DASH_FALLBACK_COLORS = ["#1D4ED8", "#0F766E", "#C2410C", "#7C3AED", "#BE185D"];
+
+function dashInitials(name) {
+  const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+function setDashboardInsight(text) {
+  const box = document.querySelector("#dashInsight");
+  const label = document.querySelector("#dashInsightText");
+  if (!box || !label) return;
+  box.hidden = !text;
+  label.textContent = text || "";
+}
+
+function syncPeriodButtons() {
+  document.querySelectorAll("#userProgressPeriod [data-period]").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.period === dashboardPeriod));
+  });
+}
+
+function balanceKpiGrid() {
+  const grid = document.querySelector("#agentDashboardMetrics");
+  if (!grid || !grid.children.length || !grid.clientWidth) return;
+  const gap = 16;
+  const minCard = 140;
+  const maxCols = Math.max(1, Math.floor((grid.clientWidth + gap) / (minCard + gap)));
+  const rows = Math.ceil(grid.children.length / maxCols);
+  grid.style.setProperty("--kpi-cols", String(Math.ceil(grid.children.length / rows)));
+}
+
 function isAgentDashboardUser() {
   return currentUser?.role === "agent";
 }
 
 function applyDashboardRoleVisibility() {
   const isAgent = isAgentDashboardUser();
+  const view = document.querySelector("#agentDashboardView");
+  if (view) view.dataset.roleKind = isAgent ? "agent" : "team";
   document.querySelectorAll(".agent-only-panel").forEach(el => {
     el.style.display = isAgent ? "" : "none";
   });
@@ -71,7 +116,7 @@ function renderUserProgress(progressData) {
     return `
       <tr>
         <td><span class="user-progress-rank rank-${index + 1}">${index + 1}</span></td>
-        <td><strong>${escapeHtml(u.name || "Agent")}</strong>${u.branchName ? `<br><small>${escapeHtml(u.branchName)}</small>` : ""}</td>
+        <td><div class="dash-who"><div class="dash-av a${index % 5}">${escapeHtml(dashInitials(u.name))}</div><div><strong>${escapeHtml(u.name || "Agent")}</strong>${u.branchName ? `<small>${escapeHtml(u.branchName)}</small>` : ""}</div></div></td>
         <td>${calls}<br>${delta}</td>
         <td>${converted}<br><small>prev ${agentDashboardCount(u.prevConverted)}</small></td>
         <td><span class="user-progress-rate ${convClass}">${convRate}%</span></td>
@@ -86,9 +131,8 @@ function renderUserProgress(progressData) {
 }
 
 async function loadUserProgress() {
-  const select = document.querySelector("#userProgressPeriod");
   try {
-    const data = await API.dashboard.userProgress({ period: select ? select.value : "week" });
+    const data = await API.dashboard.userProgress({ period: dashboardPeriod });
     renderUserProgress(data);
   } catch (err) {
     toast(`User progress load nahi hua: ${err.message}`, "error");
@@ -102,10 +146,9 @@ async function loadTeamDashboard() {
     error.textContent = "";
   }
   try {
-    const periodSelect = document.querySelector("#userProgressPeriod");
     const [stats, progressData, daily, followUpData] = await Promise.all([
       API.dashboard.stats(),
-      API.dashboard.userProgress({ period: periodSelect ? periodSelect.value : "week" }),
+      API.dashboard.userProgress({ period: dashboardPeriod }),
       API.dashboard.dailyActivity(),
       API.dashboard.followUps()
     ]);
@@ -119,6 +162,7 @@ async function loadTeamDashboard() {
       { label: "Active Agents", value: agentDashboardCount(stats.activeAgents), tone: "teal", icon: "users" },
       { label: "Open Alerts", value: agentDashboardCount(stats.openAlerts), tone: "red", icon: "alert" }
     ]);
+    balanceKpiGrid();
 
     const byDay = new Map();
     const byStatus = new Map();
@@ -144,6 +188,15 @@ async function loadTeamDashboard() {
     renderAgentCallbacks(callbacks);
 
     renderUserProgress(progressData);
+
+    const openAlerts = agentDashboardCount(stats.openAlerts);
+    const top = [...(progressData?.users || [])].sort((a, b) => agentDashboardCount(b.converted) - agentDashboardCount(a.converted))[0];
+    const parts = [];
+    if (top && agentDashboardCount(top.converted) > 0) {
+      parts.push(`${top.name} leads this period with ${agentDashboardCount(top.converted)} conversions (${Number(top.conversionRate) || 0}%).`);
+    }
+    if (openAlerts > 0) parts.push(`${openAlerts} open security alert${openAlerts === 1 ? "" : "s"} need review.`);
+    setDashboardInsight(parts.join(" "));
   } catch (err) {
     if (error) {
       error.textContent = `Could not load your dashboard: ${err.message}`;
@@ -176,20 +229,28 @@ function agentDashboardDuration(seconds) {
 function renderAgentActivity(activity) {
   const chart = document.querySelector("#agentActivityChart");
   if (!chart) return;
+  if (!activity.length) {
+    chart.innerHTML = '<p class="result-text" style="align-self:center;width:100%;text-align:center">No call activity recorded yet.</p>';
+    return;
+  }
   const maxCalls = Math.max(1, ...activity.map(day => agentDashboardCount(day.calls)));
+  const maxPx = 196;
   chart.innerHTML = activity.map(day => {
     const dayValue = String(day.day).slice(0, 10);
-    const label = agentDashboardDate(`${dayValue}T12:00:00`, { weekday: "short", day: "numeric" });
+    const date = new Date(`${dayValue}T12:00:00`);
+    const label = Number.isNaN(date.getTime()) ? dayValue.slice(8) : String(date.getDate());
+    const title = agentDashboardDate(`${dayValue}T12:00:00`, { weekday: "short", month: "short", day: "numeric" });
     const calls = agentDashboardCount(day.calls);
-    const converted = agentDashboardCount(day.converted);
+    const converted = Math.min(calls, agentDashboardCount(day.converted));
+    const otherPx = Math.round((calls - converted) / maxCalls * maxPx);
+    const convPx = converted ? Math.max(3, Math.round(converted / maxCalls * maxPx)) : 0;
     return `
-      <div class="agent-activity-row">
-        <span>${escapeHtml(label)}</span>
-        <div class="agent-activity-bars">
-          <div class="agent-activity-bar calls" style="width:${Math.max(calls ? 3 : 0, calls / maxCalls * 100)}%" title="${calls} calls"></div>
-          <div class="agent-activity-bar converted" style="width:${Math.max(converted ? 3 : 0, converted / maxCalls * 100)}%" title="${converted} converted"></div>
+      <div class="dash-col" title="${escapeHtml(title)}: ${calls} calls, ${converted} converted">
+        <div class="dash-stack">
+          ${otherPx ? `<i style="height:${otherPx}px;background:#D8D4EE"></i>` : ""}
+          ${convPx ? `<i style="height:${convPx}px;background:#6247F5"></i>` : ""}
         </div>
-        <strong>${calls}</strong>
+        <span class="dash-day">${escapeHtml(label)}</span>
       </div>
     `;
   }).join("");
@@ -299,23 +360,34 @@ function renderAgentRecentActivity(recentActivity) {
 function renderAgentStatusBreakdown(statusBreakdown) {
   const container = document.querySelector("#agentStatusBreakdown");
   if (!container) return;
-  if (!statusBreakdown.length) {
-    container.innerHTML = '<p class="result-text">No call outcomes recorded in the last seven days.</p>';
+  const rows = (statusBreakdown || [])
+    .map(item => ({ status: item.status, count: agentDashboardCount(item.count) }))
+    .filter(item => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+  if (!rows.length) {
+    container.innerHTML = '<p class="result-text">No call outcomes recorded in this period.</p>';
     return;
   }
 
-  const maxCount = Math.max(1, ...statusBreakdown.map(item => agentDashboardCount(item.count)));
-  container.innerHTML = statusBreakdown.map(item => {
-    const count = agentDashboardCount(item.count);
+  const total = rows.reduce((sum, item) => sum + item.count, 0);
+  let fallbackIndex = 0;
+  let cursor = 0;
+  const stops = [];
+  const legend = rows.map(item => {
+    const color = DASH_STATUS_COLORS[item.status] || DASH_FALLBACK_COLORS[fallbackIndex++ % DASH_FALLBACK_COLORS.length];
+    const share = item.count / total * 100;
+    stops.push(`${color} ${cursor.toFixed(2)}% ${(cursor + share).toFixed(2)}%`);
+    cursor += share;
     const label = String(item.status || "unknown").replace(/_/g, " ");
-    return `
-      <div class="agent-status-row">
-        <span>${escapeHtml(label)}</span>
-        <div class="agent-status-track"><div style="width:${count / maxCount * 100}%"></div></div>
-        <strong>${count}</strong>
-      </div>
-    `;
+    return `<div><i style="background:${color}"></i>${escapeHtml(label)}<b>${Math.round(share)}% · ${item.count}</b></div>`;
   }).join("");
+
+  container.innerHTML = `
+    <div class="dash-donut" role="img" aria-label="Call outcomes, ${total} calls in total" style="background:conic-gradient(${stops.join(", ")})">
+      <div class="dash-donut-in"><b>${total}</b><span>calls</span></div>
+    </div>
+    <div class="dash-donut-list">${legend}</div>
+  `;
 }
 
 function renderAgentCallbacks(callbackLeads) {
@@ -336,7 +408,7 @@ function renderAgentCallbacks(callbackLeads) {
           <p>${escapeHtml(lead.callback_reason || "No reason recorded")}</p>
         </div>
         <div class="agent-dashboard-item-meta">
-          <span class="${lead.is_overdue ? "overdue" : ""}">${status}</span>
+          <span class="dash-chip ${lead.is_overdue ? "bad" : lead.is_due_today ? "warn" : "info"}">${status}</span>
           <time>${escapeHtml(agentDashboardDate(lead.callback_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</time>
         </div>
       </article>
@@ -369,24 +441,29 @@ function renderAgentRetries(retryLeads) {
 
 function renderAgentDailyGoal(dailyCallGoal, callsToday) {
   const goalText = document.querySelector("#agentDailyGoalText");
-  const progress = document.querySelector("#agentDailyGoalProgress");
+  const ring = document.querySelector("#agentGoalRing");
+  const percentEl = document.querySelector("#agentGoalPercent");
+  const countsEl = document.querySelector("#agentGoalCounts");
   const input = document.querySelector("#agentDailyGoalInput");
-  const progressBar = document.querySelector(".agent-goal-track");
-  if (!goalText || !progress || !input || !progressBar) return;
+  if (!goalText || !ring || !input) return;
 
   if (!dailyCallGoal) {
     goalText.textContent = "Set a daily call target to track progress.";
     input.value = "";
-    progress.style.width = "0%";
-    progressBar.setAttribute("aria-valuenow", "0");
+    ring.style.setProperty("--pct", "0");
+    ring.setAttribute("aria-valuenow", "0");
+    if (percentEl) percentEl.textContent = "0%";
+    if (countsEl) countsEl.textContent = "No target";
     return;
   }
 
   const percent = Math.min(100, Math.round(callsToday / dailyCallGoal * 100));
   goalText.textContent = `${callsToday} of ${dailyCallGoal} calls completed (${percent}%).`;
   input.value = dailyCallGoal;
-  progress.style.width = `${percent}%`;
-  progressBar.setAttribute("aria-valuenow", String(percent));
+  ring.style.setProperty("--pct", String(percent));
+  ring.setAttribute("aria-valuenow", String(percent));
+  if (percentEl) percentEl.textContent = `${percent}%`;
+  if (countsEl) countsEl.textContent = `${callsToday} / ${dailyCallGoal}`;
 }
 
 async function loadAgentDashboard() {
@@ -426,7 +503,18 @@ async function loadAgentDashboard() {
       { label: "Retries ready", value: retries.length, tone: "orange", icon: "refresh" },
       { label: "Active assigned leads", value: agentDashboardCount(overview.activeLeads), tone: "blue", icon: "inbox" }
     ]);
+    balanceKpiGrid();
     renderAgentDailyGoal(goalData.dailyCallGoal, callsToday);
+    if (callbackDue > 0) {
+      setDashboardInsight(`You have ${callbackDue} callback${callbackDue === 1 ? "" : "s"} due today or overdue.`);
+    } else if (goalData.dailyCallGoal && callsToday < goalData.dailyCallGoal) {
+      const left = goalData.dailyCallGoal - callsToday;
+      setDashboardInsight(`${left} more call${left === 1 ? "" : "s"} to reach today's target.`);
+    } else if (goalData.dailyCallGoal) {
+      setDashboardInsight("Daily target reached. Great work!");
+    } else {
+      setDashboardInsight("");
+    }
     renderAgentWeeklyComparison(overview.weeklyComparison || []);
     renderAgentActivity(overview.activity || []);
     renderAgentStatusBreakdown(overview.statusBreakdown || []);
@@ -455,7 +543,15 @@ window.ViewControllers.agentDashboardView = {
       day: "numeric"
     });
     document.querySelector("#refreshAgentDashboard").addEventListener("click", loadDashboard);
-    document.querySelector("#userProgressPeriod")?.addEventListener("change", loadUserProgress);
+    syncPeriodButtons();
+    window.addEventListener("resize", balanceKpiGrid);
+    document.querySelector("#userProgressPeriod")?.addEventListener("click", event => {
+      const btn = event.target.closest("[data-period]");
+      if (!btn || btn.dataset.period === dashboardPeriod) return;
+      dashboardPeriod = btn.dataset.period;
+      syncPeriodButtons();
+      loadUserProgress();
+    });
     document.querySelector("#agentDailyGoalForm").addEventListener("submit", async event => {
       event.preventDefault();
       const input = document.querySelector("#agentDailyGoalInput");
