@@ -13,6 +13,7 @@ const PERMISSION_CATALOG = {
   view_reports: { label: "View Reports", description: "Reports dekh sakta hai", defaultRoles: ["super_admin", "manager", "team_leader", "agent", "auditor"] },
   view_data: { label: "View Data Tab", description: "Data (import/export) tab dekh sakta hai", defaultRoles: ["super_admin", "manager", "team_leader", "agent", "auditor"] },
   manage_users: { label: "Manage Users", description: "Sirf Super Admin — user add/edit/delete aur permissions", defaultRoles: ["super_admin"] },
+  manage_announcements: { label: "Manage Announcements", description: "Agents ke liye announcements schedule / edit / delete kar sakta hai", defaultRoles: ["super_admin", "manager", "team_leader", "hr"] },
   manage_settings: { label: "Manage Settings", description: "Branches aur admin settings", defaultRoles: ["super_admin", "manager"] }
 };
 
