@@ -838,6 +838,32 @@ const migrations = [
     sql: `CREATE INDEX IF NOT EXISTS idx_attempts_user_created ON attempts (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_attempts_created ON attempts (created_at DESC);`
   },
+  {
+    id: 59,
+    name: "create_announcements",
+    sql: `CREATE TABLE IF NOT EXISTS announcements (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title VARCHAR(160) NOT NULL,
+      message TEXT NOT NULL CHECK (char_length(BTRIM(message)) BETWEEN 1 AND 2000),
+      priority VARCHAR(20) NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','important','urgent')),
+      starts_at TIMESTAMPTZ NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+      active BOOLEAN NOT NULL DEFAULT true,
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK (ends_at > starts_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_window ON announcements (starts_at, ends_at) WHERE active;
+    CREATE INDEX IF NOT EXISTS idx_announcements_branch ON announcements (branch_id);
+    CREATE TABLE IF NOT EXISTS announcement_reads (
+      announcement_id UUID NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      read_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (announcement_id, user_id)
+    );`
+  },
 ];
 
 async function runMigrations() {
