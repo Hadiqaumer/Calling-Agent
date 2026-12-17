@@ -558,71 +558,216 @@ router.get("/follow-ups", requireRole("super_admin", "manager", "team_leader", "
   }
 });
 
-// Manager overview: live agent board, campaign performance, best-time heatmap, recent wins
-router.get("/manager-overview", requireRole("super_admin", "manager", "team_leader", "auditor", "hr"), async (req, res) => {
-  try {
-    const branch_id = req.user.branch_id || req.query.branch_id;
-    const bp = branch_id ? [branch_id] : [];
-    const ub = branch_id ? "AND u.branch_id = $1" : "";
-    const cb = branch_id ? "AND c.branch_id = $1" : "";
-    let online = new Set();
-    try { online = new Set(require("../utils/calls").getOnlineUserIds().map(String)); } catch (e) { /* presence optional */ }
-    const reasonLabels = { break: "Break", meal: "Meal / lunch", prayer: "Prayer", meeting: "Meeting / training", technical_issue: "Technical issue", personal: "Personal", other: "Other" };
 
-    const [teamRes, pauseRes, heatRes, campRes, recentRes, dupRes] = await Promise.all([
-      query(`SELECT u.id, u.name,
-                    (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(a.created_at))) / 60)::int AS idle_minutes
-             FROM users u
-             LEFT JOIN attempts a ON a.user_id = u.id AND a.created_at >= CURRENT_TIMESTAMP - INTERVAL '1 day'
-             WHERE u.role = 'agent' AND u.active = true ${ub}
-             GROUP BY u.id, u.name ORDER BY u.name`, bp),
-      query(`SELECT p.user_id, p.reason, (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - p.paused_at)) / 60)::int AS minutes
-             FROM agent_pauses p WHERE p.resumed_at IS NULL`),
-      query(`SELECT EXTRACT(DOW FROM a.created_at)::int AS dow, EXTRACT(HOUR FROM a.created_at)::int AS hour,
-                    COUNT(*)::int AS calls, COUNT(*) FILTER (WHERE a.status <> 'not_answered')::int AS reached
-             FROM attempts a JOIN users u ON u.id = a.user_id
-             WHERE a.created_at >= CURRENT_TIMESTAMP - INTERVAL '28 days' ${ub}
-             GROUP BY 1, 2`, bp),
-      query(`SELECT c.id, c.name, c.status, COUNT(l.id)::int AS leads,
-                    COUNT(l.id) FILTER (WHERE l.status <> 'new')::int AS worked,
-                    COUNT(l.id) FILTER (WHERE l.status = 'converted')::int AS converted
-             FROM campaigns c LEFT JOIN leads l ON l.campaign_id = c.id
-             WHERE c.status <> 'archived' ${cb}
-             GROUP BY c.id, c.name, c.status
-             ORDER BY (c.status = 'active') DESC, leads DESC LIMIT 6`, bp),
-      query(`SELECT a.status, u.name AS agent_name, l.name AS lead_name, l.city,
-                    (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - a.created_at)) / 60)::int AS minutes_ago
-             FROM attempts a JOIN users u ON u.id = a.user_id JOIN leads l ON l.id = a.lead_id
-             WHERE a.status IN ('converted', 'interested', 'callback') ${ub}
-             ORDER BY a.created_at DESC LIMIT 8`, bp),
-      query("SELECT COUNT(*)::int AS count FROM lead_access_requests WHERE status = 'pending'").catch(() => ({ rows: [{ count: 0 }] }))
+// ---------------------------------------------------------------------------
+// Overview widgets (goal ring, live board, pipeline, needs-attention,
+// campaign performance, best-time-to-call heatmap, follow-ups due).
+// Role scoped: an agent only sees their own numbers, branch users see their
+// branch, super_admin sees everything (optionally ?branch_id=).
+// ---------------------------------------------------------------------------
+const OVERVIEW_ROLES = ["super_admin", "manager", "team_leader", "auditor", "agent", "hr"];
+const IDLE_AFTER_MIN = 10;
+const IDLE_ALERT_MIN = 30;
+
+router.get("/overview", requireRole(...OVERVIEW_ROLES), async (req, res) => {
+  try {
+    const user = req.user;
+    const isAgent = user.role === "agent";
+    const branchId = isAgent ? null : (user.branch_id || req.query.branch_id || null);
+    const todayStart = `(((NOW() AT TIME ZONE 'Asia/Karachi')::date) AT TIME ZONE 'Asia/Karachi')`;
+
+    // scope fragments (each call builds its own params array)
+    const leadScope = (alias, params) => {
+      if (isAgent) { params.push(user.id); return ` AND ${alias}.assigned_to = $${params.length}`; }
+      if (branchId) { params.push(branchId); return ` AND ${alias}.branch_id = $${params.length}`; }
+      return "";
+    };
+    const userScope = (alias, params) => {
+      if (isAgent) { params.push(user.id); return ` AND ${alias}.id = $${params.length}`; }
+      if (branchId) { params.push(branchId); return ` AND ${alias}.branch_id = $${params.length}`; }
+      return "";
+    };
+
+    const pLead = [], pPipe = [], pCamp = [], pAgents = [], pToday = [], pHeat = [], pFu = [];
+    const sLead = leadScope("l", pLead);
+    const sPipe = leadScope("l", pPipe);
+    const sCamp = leadScope("l", pCamp);
+    const sAgents = userScope("u", pAgents);
+    const sToday = userScope("u", pToday);
+    const sHeat = userScope("u", pHeat);
+    const sFu = leadScope("l", pFu);
+
+    const [pipeRes, campRes, agentsRes, todayRes, heatRes, fuRes, goalsRes, alertRes, dupRes] = await Promise.all([
+      query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE l.status IN ('new','retry_scheduled','callback_scheduled','in_progress'))::int AS pending,
+                COUNT(*) FILTER (WHERE l.status = 'locked')::int AS locked,
+                COUNT(*) FILTER (WHERE l.status = 'converted')::int AS converted,
+                COUNT(*) FILTER (WHERE l.status IN ('closed','do_not_call','invalid'))::int AS closed
+           FROM leads l WHERE 1=1 ${sPipe}`, pPipe),
+      query(
+        `SELECT c.id, c.name, c.status,
+                COUNT(l.id)::int AS leads,
+                COUNT(l.id) FILTER (WHERE l.attempts > 0)::int AS worked,
+                COUNT(l.id) FILTER (WHERE l.status = 'converted')::int AS converted
+           FROM campaigns c JOIN leads l ON l.campaign_id = c.id
+          WHERE 1=1 ${sCamp}
+          GROUP BY c.id, c.name, c.status
+          ORDER BY COUNT(l.id) DESC, c.name ASC LIMIT 8`, pCamp),
+      isAgent ? Promise.resolve({ rows: [] }) : query(
+        `SELECT u.id, u.name,
+                (SELECT MAX(a.created_at) FROM attempts a WHERE a.user_id = u.id) AS last_attempt_at,
+                (SELECT COUNT(*)::int FROM attempts a WHERE a.user_id = u.id AND a.created_at >= ${todayStart}) AS today_calls,
+                (SELECT COUNT(*)::int FROM leads l WHERE l.assigned_to = u.id
+                    AND l.status IN ('new','retry_scheduled','callback_scheduled','in_progress','locked')) AS active_leads,
+                (SELECT ROUND(EXTRACT(EPOCH FROM (NOW() - MAX(s.last_active_at))) / 60)::int
+                   FROM sessions s WHERE s.user_id = u.id AND s.revoked = false AND s.expires_at > NOW()) AS session_idle_min,
+                (SELECT p.reason FROM agent_pauses p WHERE p.user_id = u.id AND p.resumed_at IS NULL LIMIT 1) AS pause_reason,
+                (SELECT ROUND(EXTRACT(EPOCH FROM (NOW() - p.paused_at)) / 60)::int
+                   FROM agent_pauses p WHERE p.user_id = u.id AND p.resumed_at IS NULL LIMIT 1) AS pause_min,
+                (SELECT COUNT(*)::int FROM security_alerts sa WHERE sa.user_id = u.id) AS flags
+           FROM users u WHERE u.role = 'agent' AND u.active = true ${sAgents}
+          ORDER BY u.name`, pAgents),
+      query(
+        `SELECT COUNT(a.id)::int AS calls,
+                COUNT(a.id) FILTER (WHERE a.status = 'converted')::int AS converted,
+                COUNT(a.id) FILTER (WHERE a.status IN ('not_answered','busy'))::int AS not_reached,
+                COALESCE(AVG(a.call_duration_seconds) FILTER (WHERE a.call_duration_seconds > 0), 0)::int AS avg_seconds
+           FROM attempts a JOIN users u ON u.id = a.user_id
+          WHERE a.created_at >= ${todayStart} ${sToday}`, pToday),
+      query(
+        `SELECT EXTRACT(DOW FROM ((a.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi'))::int AS dow,
+                EXTRACT(HOUR FROM ((a.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi'))::int AS hour,
+                COUNT(*)::int AS calls,
+                COUNT(*) FILTER (WHERE a.status NOT IN ('not_answered','busy'))::int AS contacted
+           FROM attempts a JOIN users u ON u.id = a.user_id
+          WHERE a.created_at >= NOW() - INTERVAL '30 days' ${sHeat}
+          GROUP BY 1, 2`, pHeat),
+      query(
+        `SELECT l.id, l.name, l.phone, a.note AS reason, a.callback_at, u.name AS agent_name,
+                (a.callback_at < (NOW() AT TIME ZONE 'Asia/Karachi')) AS is_overdue,
+                (DATE(a.callback_at) = (NOW() AT TIME ZONE 'Asia/Karachi')::date) AS is_today
+           FROM leads l
+           JOIN LATERAL (SELECT status, callback_at, note FROM attempts WHERE lead_id = l.id ORDER BY created_at DESC LIMIT 1) a ON true
+           LEFT JOIN users u ON u.id = l.assigned_to
+          WHERE l.status = 'callback_scheduled' AND a.status = 'callback' AND a.callback_at IS NOT NULL ${sFu}
+          ORDER BY a.callback_at ASC LIMIT 200`, pFu),
+      query("SELECT key, value FROM settings WHERE key LIKE 'agent_daily_call_goal:%'"),
+      isAgent ? Promise.resolve({ rows: [{ count: 0, latest: null }] }) : query(
+        `SELECT COUNT(*)::int AS count,
+                (ARRAY_AGG(message ORDER BY created_at DESC))[1] AS latest
+           FROM security_alerts WHERE status = 'open'`),
+      isAgent ? Promise.resolve({ rows: [{ count: 0 }] }) : query(
+        `SELECT COUNT(*)::int AS count
+           FROM lead_access_requests r JOIN leads l ON l.id = r.lead_id
+          WHERE r.status = 'pending' ${branchId ? "AND l.branch_id = $1" : ""}`, branchId ? [branchId] : [])
     ]);
 
-    const pauseByUser = new Map(pauseRes.rows.map(r => [String(r.user_id), r]));
-    const order = { active: 0, idle: 1, break: 2, offline: 3 };
-    const team = teamRes.rows.map(r => {
-      const pause = pauseByUser.get(String(r.id));
-      const isOnline = online.has(String(r.id));
-      const idle = r.idle_minutes;
-      let status = "offline";
-      if (pause) status = "break";
-      else if (isOnline) status = idle !== null && idle <= 15 ? "active" : "idle";
-      return {
-        id: r.id, name: r.name, status,
-        idleMinutes: idle,
-        reason: pause ? (reasonLabels[pause.reason] || pause.reason) : null,
-        pausedMinutes: pause ? pause.minutes : null
-      };
-    }).sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+    const num = v => Number(v) || 0;
+    const pct = (n, d) => d ? Math.round(n / d * 1000) / 10 : 0;
+
+    // ---- pipeline
+    const pr = pipeRes.rows[0] || {};
+    const pipeline = { total: num(pr.total), pending: num(pr.pending), locked: num(pr.locked), converted: num(pr.converted), closed: num(pr.closed) };
+
+    // ---- campaigns
+    const campaigns = campRes.rows.map(c => {
+      const leads = num(c.leads), worked = num(c.worked), converted = num(c.converted);
+      const workedPct = Math.round(pct(worked, leads));
+      const convRate = pct(converted, leads);
+      let tag = c.status === "active" ? "Active" : (c.status === "paused" ? "Paused" : "Archived");
+      let tone = c.status === "active" ? "ok" : "warn";
+      if (c.status === "active" && workedPct >= 90) { tag = "Winding down"; tone = "warn"; }
+      else if (c.status === "active" && leads >= 50 && convRate >= 10) { tag = "Hot"; tone = "info"; }
+      return { id: c.id, name: c.name, leads, workedPct, convRate, status: tag, tone };
+    });
+
+    // ---- goal (today)
+    const goalByUser = new Map();
+    goalsRes.rows.forEach(r => {
+      const g = Number(r.value);
+      if (Number.isSafeInteger(g) && g > 0) goalByUser.set(String(r.key).slice("agent_daily_call_goal:".length), g);
+    });
+    const td = todayRes.rows[0] || {};
+    let target = null;
+    if (isAgent) target = goalByUser.get(user.id) || null;
+    else {
+      const ids = agentsRes.rows.map(r => r.id);
+      const sum = ids.reduce((acc, id) => acc + (goalByUser.get(id) || 0), 0);
+      target = sum > 0 ? sum : null;
+    }
+    const goal = {
+      calls: num(td.calls), target, converted: num(td.converted),
+      avgCallSeconds: num(td.avg_seconds),
+      contactRate: pct(num(td.calls) - num(td.not_reached), num(td.calls))
+    };
+
+    // ---- live board
+    const board = agentsRes.rows.map(r => {
+      const lastAttemptMin = r.last_attempt_at ? Math.max(0, Math.round((Date.now() - new Date(r.last_attempt_at).getTime()) / 60000)) : null;
+      const sessionMin = r.session_idle_min === null || r.session_idle_min === undefined ? null : num(r.session_idle_min);
+      const loggedIn = sessionMin !== null && sessionMin <= 30;
+      let state = "offline", idleMinutes = null, detail = "Not logged in";
+      if (r.pause_reason) {
+        state = "break"; idleMinutes = num(r.pause_min);
+        detail = `${String(r.pause_reason).replace(/_/g, " ")} · ${idleMinutes} min`;
+      } else if (loggedIn) {
+        const sinceWork = num(r.today_calls) > 0 && lastAttemptMin !== null ? lastAttemptMin : null;
+        if (sinceWork !== null && sinceWork <= IDLE_AFTER_MIN) { state = "working"; detail = `${num(r.today_calls)} calls today`; }
+        else { state = "idle"; idleMinutes = sinceWork !== null ? sinceWork : sessionMin; detail = `${num(r.active_leads)} active leads`; }
+      } else if (num(r.today_calls) > 0) {
+        detail = `${num(r.today_calls)} calls today · signed out`;
+      }
+      return { id: r.id, name: r.name, state, idleMinutes, detail, todayCalls: num(r.today_calls), activeLeads: num(r.active_leads), flags: num(r.flags) };
+    });
+    const order = { working: 0, idle: 1, break: 2, offline: 3 };
+    board.sort((a, b) => (order[a.state] - order[b.state]) || a.name.localeCompare(b.name));
+
+    // ---- follow-ups
+    const fu = fuRes.rows;
+    const overdue = fu.filter(r => r.is_overdue);
+    const dueToday = fu.filter(r => !r.is_overdue && r.is_today);
+    const oldest = overdue.length ? overdue[0] : null;
+    const oldestDays = oldest ? Math.max(0, Math.floor((Date.now() - new Date(oldest.callback_at).getTime()) / 86400000)) : 0;
+    const followUps = {
+      overdue: overdue.length, dueToday: dueToday.length,
+      items: [...overdue.slice(0, 4), ...dueToday.slice(0, 4)].slice(0, 6).map(r => ({
+        id: r.id, name: r.name || r.phone || "Lead", agent: r.agent_name || null, reason: r.reason || "",
+        callbackAt: r.callback_at, overdue: !!r.is_overdue
+      }))
+    };
+
+    // ---- heatmap
+    const cells = heatRes.rows.map(r => ({ dow: num(r.dow), hour: num(r.hour), calls: num(r.calls), rate: Math.round(pct(num(r.contacted), num(r.calls))) }));
+    const pool = cells.filter(c => c.calls >= 5);
+    const best = (pool.length ? pool : cells).reduce((b, c) => (!b || c.rate > b.rate || (c.rate === b.rate && c.calls > b.calls)) ? c : b, null);
+
+    // ---- needs attention
+    const attention = [];
+    const idleAgents = board.filter(b => b.state === "idle" && b.idleMinutes !== null && b.idleMinutes >= IDLE_ALERT_MIN);
+    if (isAgent) {
+      if (followUps.overdue) attention.push({ tone: "bad", title: `${followUps.overdue} overdue follow-up${followUps.overdue > 1 ? "s" : ""}`, detail: oldestDays ? `Oldest is ${oldestDays} day${oldestDays > 1 ? "s" : ""} late` : "Call them back today", view: "followupsView" });
+      if (followUps.dueToday) attention.push({ tone: "warn", title: `${followUps.dueToday} follow-up${followUps.dueToday > 1 ? "s" : ""} due today`, detail: "Scheduled callbacks for today", view: "followupsView" });
+      if (goal.target && goal.calls < goal.target) attention.push({ tone: "info", title: `${goal.target - goal.calls} calls to reach today's target`, detail: `${goal.calls} of ${goal.target} done`, view: "agentView" });
+    } else {
+      const openAlerts = num(alertRes.rows[0] && alertRes.rows[0].count);
+      if (openAlerts) attention.push({ tone: "bad", title: `${openAlerts} open security alert${openAlerts > 1 ? "s" : ""}`, detail: alertRes.rows[0].latest ? `Latest: ${String(alertRes.rows[0].latest).slice(0, 90)}` : "Needs review", view: "securityView" });
+      if (followUps.overdue) attention.push({ tone: "warn", title: `${followUps.overdue} overdue follow-up${followUps.overdue > 1 ? "s" : ""}`, detail: oldestDays ? `Oldest is ${oldestDays} day${oldestDays > 1 ? "s" : ""} late` : "Callbacks past due", view: "followupsView" });
+      if (idleAgents.length) attention.push({ tone: "warn", title: `${idleAgents.length} agent${idleAgents.length > 1 ? "s" : ""} idle for ${IDLE_ALERT_MIN}+ minutes`, detail: idleAgents.slice(0, 3).map(a => a.name).join(", "), view: "managerView" });
+      const dups = num(dupRes.rows[0] && dupRes.rows[0].count);
+      if (dups) attention.push({ tone: "info", title: `${dups} duplicate access request${dups > 1 ? "s" : ""}`, detail: "Waiting for approval", view: "duplicateAccessView" });
+    }
 
     res.json({
-      team,
-      heatmap: heatRes.rows,
-      campaigns: campRes.rows,
-      recent: recentRes.rows,
-      pendingDuplicateRequests: dupRes.rows[0].count
+      scope: isAgent ? "self" : (branchId ? "branch" : "all"),
+      generatedAt: new Date().toISOString(),
+      pipeline, campaigns, goal, board, followUps, attention,
+      heatmap: { cells, best },
+      flagsByAgent: Object.fromEntries(board.map(b => [b.id, b.flags])),
+      idleByAgent: Object.fromEntries(board.map(b => [b.id, { state: b.state, idleMinutes: b.idleMinutes }]))
     });
   } catch (err) {
+    console.error("overview error:", err);
     res.status(500).json({ error: err.message });
   }
 });
