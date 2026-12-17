@@ -207,6 +207,7 @@ async function loadTeamDashboard() {
 }
 
 async function loadDashboard() {
+  window.LGOverview?.mount(document.querySelector("#lgOverviewDash"), { layout: "dashboard" });
   if (isAgentDashboardUser()) return loadAgentDashboard();
   return loadTeamDashboard();
 }

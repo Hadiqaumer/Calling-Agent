@@ -16,6 +16,7 @@ const PERMISSION_LABELS_FALLBACK = {
   view_reports: ["View Reports", "Reports dekh sakta hai"],
   view_data: ["View Data Tab", "Data tab dekh sakta hai"],
   manage_users: ["Manage Users", "Sirf Super Admin"],
+  manage_announcements: ["Manage Announcements", "Agents ke liye announcements schedule/edit/delete"],
   manage_settings: ["Manage Settings", "Branches/admin settings"]
 };
 
