@@ -558,4 +558,73 @@ router.get("/follow-ups", requireRole("super_admin", "manager", "team_leader", "
   }
 });
 
+// Manager overview: live agent board, campaign performance, best-time heatmap, recent wins
+router.get("/manager-overview", requireRole("super_admin", "manager", "team_leader", "auditor", "hr"), async (req, res) => {
+  try {
+    const branch_id = req.user.branch_id || req.query.branch_id;
+    const bp = branch_id ? [branch_id] : [];
+    const ub = branch_id ? "AND u.branch_id = $1" : "";
+    const cb = branch_id ? "AND c.branch_id = $1" : "";
+    let online = new Set();
+    try { online = new Set(require("../utils/calls").getOnlineUserIds().map(String)); } catch (e) { /* presence optional */ }
+    const reasonLabels = { break: "Break", meal: "Meal / lunch", prayer: "Prayer", meeting: "Meeting / training", technical_issue: "Technical issue", personal: "Personal", other: "Other" };
+
+    const [teamRes, pauseRes, heatRes, campRes, recentRes, dupRes] = await Promise.all([
+      query(`SELECT u.id, u.name,
+                    (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(a.created_at))) / 60)::int AS idle_minutes
+             FROM users u
+             LEFT JOIN attempts a ON a.user_id = u.id AND a.created_at >= CURRENT_TIMESTAMP - INTERVAL '1 day'
+             WHERE u.role = 'agent' AND u.active = true ${ub}
+             GROUP BY u.id, u.name ORDER BY u.name`, bp),
+      query(`SELECT p.user_id, p.reason, (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - p.paused_at)) / 60)::int AS minutes
+             FROM agent_pauses p WHERE p.resumed_at IS NULL`),
+      query(`SELECT EXTRACT(DOW FROM a.created_at)::int AS dow, EXTRACT(HOUR FROM a.created_at)::int AS hour,
+                    COUNT(*)::int AS calls, COUNT(*) FILTER (WHERE a.status <> 'not_answered')::int AS reached
+             FROM attempts a JOIN users u ON u.id = a.user_id
+             WHERE a.created_at >= CURRENT_TIMESTAMP - INTERVAL '28 days' ${ub}
+             GROUP BY 1, 2`, bp),
+      query(`SELECT c.id, c.name, c.status, COUNT(l.id)::int AS leads,
+                    COUNT(l.id) FILTER (WHERE l.status <> 'new')::int AS worked,
+                    COUNT(l.id) FILTER (WHERE l.status = 'converted')::int AS converted
+             FROM campaigns c LEFT JOIN leads l ON l.campaign_id = c.id
+             WHERE c.status <> 'archived' ${cb}
+             GROUP BY c.id, c.name, c.status
+             ORDER BY (c.status = 'active') DESC, leads DESC LIMIT 6`, bp),
+      query(`SELECT a.status, u.name AS agent_name, l.name AS lead_name, l.city,
+                    (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - a.created_at)) / 60)::int AS minutes_ago
+             FROM attempts a JOIN users u ON u.id = a.user_id JOIN leads l ON l.id = a.lead_id
+             WHERE a.status IN ('converted', 'interested', 'callback') ${ub}
+             ORDER BY a.created_at DESC LIMIT 8`, bp),
+      query("SELECT COUNT(*)::int AS count FROM lead_access_requests WHERE status = 'pending'").catch(() => ({ rows: [{ count: 0 }] }))
+    ]);
+
+    const pauseByUser = new Map(pauseRes.rows.map(r => [String(r.user_id), r]));
+    const order = { active: 0, idle: 1, break: 2, offline: 3 };
+    const team = teamRes.rows.map(r => {
+      const pause = pauseByUser.get(String(r.id));
+      const isOnline = online.has(String(r.id));
+      const idle = r.idle_minutes;
+      let status = "offline";
+      if (pause) status = "break";
+      else if (isOnline) status = idle !== null && idle <= 15 ? "active" : "idle";
+      return {
+        id: r.id, name: r.name, status,
+        idleMinutes: idle,
+        reason: pause ? (reasonLabels[pause.reason] || pause.reason) : null,
+        pausedMinutes: pause ? pause.minutes : null
+      };
+    }).sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+
+    res.json({
+      team,
+      heatmap: heatRes.rows,
+      campaigns: campRes.rows,
+      recent: recentRes.rows,
+      pendingDuplicateRequests: dupRes.rows[0].count
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;
