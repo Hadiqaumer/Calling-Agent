@@ -81,11 +81,11 @@ function renderUserProgress(progressData) {
   const summaryEl = document.querySelector("#userProgressSummary");
   const body = document.querySelector("#userProgressTable");
   if (!body) return;
-  const users = progressData?.users || [];
-  const summary = progressData?.summary || {};
+  const users = Array.isArray(progressData?.users) ? progressData.users : [];
+  const summary = progressData && typeof progressData === "object" ? progressData.summary : {};
   if (summaryEl) {
     summaryEl.textContent = users.length
-      ? `${summary.agents || users.length} agents · ${agentDashboardCount(summary.calls)} calls · ${agentDashboardCount(summary.converted)} converted (${summary.conversionRate || 0}%) · ${agentDashboardCount(summary.workingToday)} active today`
+      ? `${agentDashboardCount(summary.agents) || users.length} agents · ${agentDashboardCount(summary.calls)} calls · ${agentDashboardCount(summary.converted)} converted (${agentDashboardCount(summary.conversionRate) || 0}%) · ${agentDashboardCount(summary.workingToday)} active today`
       : "";
   }
   if (!users.length) {
@@ -93,6 +93,7 @@ function renderUserProgress(progressData) {
     return;
   }
   body.innerHTML = users.map((u, index) => {
+    if (!u || typeof u !== "object") return `<tr><td colspan="10" style="text-align:center;color:var(--muted)">Invalid data</td></tr>`;
     const calls = agentDashboardCount(u.calls);
     const converted = agentDashboardCount(u.converted);
     const todayCalls = agentDashboardCount(u.todayCalls);
@@ -103,9 +104,9 @@ function renderUserProgress(progressData) {
     const goalCell = u.dailyGoal
       ? `${todayCalls} / ${u.dailyGoal}<div class="user-progress-goal-track"><div class="user-progress-goal-fill" style="width:${Math.min(100, Math.round(todayCalls / u.dailyGoal * 100))}%"></div></div>${goalMet ? `<span class="user-progress-delta up">Goal complete</span>` : ""}`
       : `${todayCalls} <span class="user-progress-delta flat">(goal set nahi)</span>`;
-    const daily = u.daily || [];
-    const maxDayCalls = Math.max(1, ...daily.map(d => agentDashboardCount(d.calls)));
-    const spark = daily.map(d => `<span style="height:${Math.max(8, agentDashboardCount(d.calls) / maxDayCalls * 100)}%" title="${escapeHtml(String(d.day).slice(5))}: ${agentDashboardCount(d.calls)} calls, ${agentDashboardCount(d.converted)} converted"></span>`).join("");
+    const daily = Array.isArray(u.daily) ? u.daily : [];
+    const maxDayCalls = Math.max(1, ...daily.map(d => agentDashboardCount(d?.calls)));
+    const spark = daily.map(d => `<span style="height:${Math.max(8, agentDashboardCount(d?.calls) / maxDayCalls * 100)}%" title="${escapeHtml(String(d?.day || "").slice(5))}: ${agentDashboardCount(d?.calls)} calls, ${agentDashboardCount(d?.converted)} converted"></span>`).join("");
     const lastActive = u.lastActiveAt
       ? agentDashboardDate(u.lastActiveAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
       : "Never";
@@ -146,12 +147,17 @@ async function loadTeamDashboard() {
     error.textContent = "";
   }
   try {
-    const [stats, progressData, daily, followUpData] = await Promise.all([
-      API.dashboard.stats(),
-      API.dashboard.userProgress({ period: dashboardPeriod }),
-      API.dashboard.dailyActivity(),
-      API.dashboard.followUps()
-    ]);
+    let stats = {}, progressData = { users: [], summary: {} }, daily = [], followUpData = { followUps: [] };
+    try { stats = await API.dashboard.stats() || {}; } catch (e) { console.warn("stats failed", e); }
+    try { progressData = await API.dashboard.userProgress({ period: dashboardPeriod }) || { users: [], summary: {} }; } catch (e) { console.warn("user-progress failed", e); }
+    try { daily = await API.dashboard.dailyActivity() || []; } catch (e) { console.warn("daily-activity failed", e); }
+    try { followUpData = await API.dashboard.followUps() || { followUps: [] }; } catch (e) { console.warn("follow-ups failed", e); }
+
+    if (!Array.isArray(daily)) daily = [];
+    if (!progressData || typeof progressData !== "object") progressData = { users: [], summary: {} };
+    if (!Array.isArray(progressData.users)) progressData.users = [];
+    if (!followUpData || typeof followUpData !== "object") followUpData = { followUps: [] };
+    if (!Array.isArray(followUpData.followUps)) followUpData.followUps = [];
 
     renderMetricGrid("#agentDashboardMetrics", [
       { label: "Total Leads", value: agentDashboardCount(stats.totalLeads), tone: "blue", icon: "list" },
@@ -166,7 +172,8 @@ async function loadTeamDashboard() {
 
     const byDay = new Map();
     const byStatus = new Map();
-    (daily || []).forEach(row => {
+    daily.forEach(row => {
+      if (!row || typeof row !== "object") return;
       const day = String(row.day).slice(0, 10);
       const count = agentDashboardCount(row.count);
       if (!byDay.has(day)) byDay.set(day, { day, calls: 0, converted: 0 });
@@ -180,7 +187,7 @@ async function loadTeamDashboard() {
     renderAgentStatusBreakdown([...byStatus.entries()].map(([status, count]) => ({ status, count })));
 
     const todayStr = new Date().toDateString();
-    const callbacks = (followUpData.followUps || []).map(lead => ({
+    const callbacks = followUpData.followUps.map(lead => ({
       ...lead,
       is_due_today: lead.callback_at ? new Date(lead.callback_at).toDateString() === todayStr : false,
       callback_reason: [lead.agent_name ? `Agent: ${lead.agent_name}` : "", lead.callback_reason || ""].filter(Boolean).join(" · ")
@@ -190,7 +197,8 @@ async function loadTeamDashboard() {
     renderUserProgress(progressData);
 
     const openAlerts = agentDashboardCount(stats.openAlerts);
-    const top = [...(progressData?.users || [])].sort((a, b) => agentDashboardCount(b.converted) - agentDashboardCount(a.converted))[0];
+    const users = Array.isArray(progressData.users) ? progressData.users : [];
+    const top = [...users].sort((a, b) => agentDashboardCount(b?.converted) - agentDashboardCount(a?.converted))[0];
     const parts = [];
     if (top && agentDashboardCount(top.converted) > 0) {
       parts.push(`${top.name} leads this period with ${agentDashboardCount(top.converted)} conversions (${Number(top.conversionRate) || 0}%).`);
@@ -230,7 +238,7 @@ function agentDashboardDuration(seconds) {
 function renderAgentActivity(activity) {
   const chart = document.querySelector("#agentActivityChart");
   if (!chart) return;
-  if (!activity.length) {
+  if (!Array.isArray(activity) || !activity.length) {
     chart.innerHTML = '<p class="result-text" style="align-self:center;width:100%;text-align:center">No call activity recorded yet.</p>';
     return;
   }
@@ -260,6 +268,10 @@ function renderAgentActivity(activity) {
 function renderAgentWeeklyComparison(rows) {
   const container = document.querySelector("#agentWeeklyComparison");
   if (!container) return;
+  if (!Array.isArray(rows) || !rows.length) {
+    container.innerHTML = '<p class="result-text" style="align-self:center;width:100%;text-align:center">No weekly comparison data available.</p>';
+    return;
+  }
   const thisWeek = rows.find(row => row.period === "this_week") || {};
   const lastWeek = rows.find(row => row.period === "last_week") || {};
 
@@ -286,6 +298,10 @@ function renderAgentWeeklyComparison(rows) {
 function renderAgentHourlyActivity(hourlyActivity) {
   const container = document.querySelector("#agentHourlyActivity");
   if (!container) return;
+  if (!Array.isArray(hourlyActivity) || !hourlyActivity.length) {
+    container.innerHTML = '<p class="result-text" style="align-self:center;width:100%;text-align:center">No hourly activity recorded yet.</p>';
+    return;
+  }
   const maxCalls = Math.max(1, ...hourlyActivity.map(hour => agentDashboardCount(hour.calls)));
   container.innerHTML = hourlyActivity.map(item => {
     const hour = agentDashboardCount(item.hour);
@@ -303,7 +319,7 @@ function renderAgentHourlyActivity(hourlyActivity) {
 function renderAgentPauseSummary(pauses) {
   const container = document.querySelector("#agentPauseSummary");
   if (!container) return;
-  if (!pauses.length) {
+  if (!Array.isArray(pauses) || !pauses.length) {
     container.innerHTML = '<p class="result-text">No breaks or pauses recorded today.</p>';
     return;
   }
@@ -338,7 +354,7 @@ function renderAgentPauseSummary(pauses) {
 function renderAgentRecentActivity(recentActivity) {
   const container = document.querySelector("#agentRecentActivity");
   if (!container) return;
-  if (!recentActivity.length) {
+  if (!Array.isArray(recentActivity) || !recentActivity.length) {
     container.innerHTML = '<p class="result-text">No calls have been completed yet.</p>';
     return;
   }
@@ -394,7 +410,7 @@ function renderAgentStatusBreakdown(statusBreakdown) {
 function renderAgentCallbacks(callbackLeads) {
   const container = document.querySelector("#agentDashboardCallbacks");
   if (!container) return;
-  if (!callbackLeads.length) {
+  if (!Array.isArray(callbackLeads) || !callbackLeads.length) {
     container.innerHTML = '<p class="result-text">No callbacks due in the next two days.</p>';
     return;
   }
@@ -420,7 +436,7 @@ function renderAgentCallbacks(callbackLeads) {
 function renderAgentRetries(retryLeads) {
   const container = document.querySelector("#agentDashboardRetries");
   if (!container) return;
-  if (!retryLeads.length) {
+  if (!Array.isArray(retryLeads) || !retryLeads.length) {
     container.innerHTML = '<p class="result-text">No retry calls are due right now.</p>';
     return;
   }
@@ -475,15 +491,22 @@ async function loadAgentDashboard() {
   }
 
   try {
-    const [overview, callbackData, retryData, goalData] = await Promise.all([
-      API.dashboard.myOverview(),
-      API.dashboard.callbackReminders(),
-      API.dashboard.retryDue(),
-      API.dashboard.myGoal()
-    ]);
+    let overview = {}, callbackData = { callbackLeads: [] }, retryData = { retryLeads: [] }, goalData = {};
+    try { overview = await API.dashboard.myOverview() || {}; } catch (e) { console.warn("my-overview failed", e); }
+    try { callbackData = await API.dashboard.callbackReminders() || { callbackLeads: [] }; } catch (e) { console.warn("callback-reminders failed", e); }
+    try { retryData = await API.dashboard.retryDue() || { retryLeads: [] }; } catch (e) { console.warn("retry-due failed", e); }
+    try { goalData = await API.dashboard.myGoal() || {}; } catch (e) { console.warn("my-goal failed", e); }
+
+    if (!overview || typeof overview !== "object") overview = {};
+    if (!callbackData || typeof callbackData !== "object") callbackData = { callbackLeads: [] };
+    if (!retryData || typeof retryData !== "object") retryData = { retryLeads: [] };
+    if (!goalData || typeof goalData !== "object") goalData = {};
+    if (!Array.isArray(callbackData.callbackLeads)) callbackData.callbackLeads = [];
+    if (!Array.isArray(retryData.retryLeads)) retryData.retryLeads = [];
+
     const summary = overview.summary || {};
-    const callbacks = callbackData.callbackLeads || [];
-    const retries = retryData.retryLeads || [];
+    const callbacks = callbackData.callbackLeads;
+    const retries = retryData.retryLeads;
     const callsToday = agentDashboardCount(summary.calls_today);
     const convertedToday = agentDashboardCount(summary.converted_today);
     const callbackDue = callbacks.filter(lead => lead.is_due_today || lead.is_overdue).length;
@@ -510,14 +533,14 @@ async function loadAgentDashboard() {
     } else {
       setDashboardInsight("");
     }
-    renderAgentWeeklyComparison(overview.weeklyComparison || []);
-    renderAgentActivity(overview.activity || []);
-    renderAgentStatusBreakdown(overview.statusBreakdown || []);
-    renderAgentHourlyActivity(overview.hourlyActivity || []);
-    renderAgentPauseSummary(overview.pauses || []);
+    renderAgentWeeklyComparison(Array.isArray(overview.weeklyComparison) ? overview.weeklyComparison : []);
+    renderAgentActivity(Array.isArray(overview.activity) ? overview.activity : []);
+    renderAgentStatusBreakdown(Array.isArray(overview.statusBreakdown) ? overview.statusBreakdown : []);
+    renderAgentHourlyActivity(Array.isArray(overview.hourlyActivity) ? overview.hourlyActivity : []);
+    renderAgentPauseSummary(Array.isArray(overview.pauses) ? overview.pauses : []);
     renderAgentCallbacks(callbacks);
     renderAgentRetries(retries);
-    renderAgentRecentActivity(overview.recentActivity || []);
+    renderAgentRecentActivity(Array.isArray(overview.recentActivity) ? overview.recentActivity : []);
   } catch (err) {
     if (error) {
       error.textContent = `Could not load your dashboard: ${err.message}`;
