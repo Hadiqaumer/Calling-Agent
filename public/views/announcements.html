@@ -1,0 +1,98 @@
+<section id="announcementsView" class="view">
+  <div class="annm-layout">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Broadcast to agents</p>
+          <h3 id="annFormTitle">New announcement</h3>
+        </div>
+      </div>
+
+      <form id="annForm" class="annm-form" novalidate>
+        <input type="hidden" id="annId">
+
+        <label class="field">
+          <span>Title</span>
+          <input id="annTitle" type="text" maxlength="160" placeholder="e.g. New Ramadan package live from today" required>
+        </label>
+
+        <label class="field">
+          <span>Message</span>
+          <textarea id="annMessage" maxlength="2000" placeholder="What should agents know or do?" required></textarea>
+          <div class="annm-count"><span id="annCount">0</span> / 2000</div>
+        </label>
+
+        <div class="annm-row">
+          <label class="field">
+            <span>Priority</span>
+            <select id="annPriority">
+              <option value="normal">Normal</option>
+              <option value="important">Important</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </label>
+          <label class="field" id="annAudienceField">
+            <span>Audience</span>
+            <select id="annBranch"><option value="">All branches</option></select>
+          </label>
+        </div>
+
+        <div class="annm-row">
+          <div class="field">
+            <label for="annStart"><span>Starts</span></label>
+            <input id="annStart" type="datetime-local" required>
+            <div class="annm-presets" data-presets="start">
+              <button type="button" data-start="0">Now</button>
+              <button type="button" data-start="30">In 30 min</button>
+              <button type="button" data-start="60">In 1 hour</button>
+              <button type="button" data-start="tomorrow">Tomorrow 9 AM</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="annEnd"><span>Ends</span></label>
+            <input id="annEnd" type="datetime-local" required>
+            <div class="annm-presets" data-presets="end">
+              <button type="button" data-end="60">+1 hour</button>
+              <button type="button" data-end="eod">End of day</button>
+              <button type="button" data-end="1440">+24 hours</button>
+              <button type="button" data-end="10080">+7 days</button>
+            </div>
+          </div>
+        </div>
+        <p class="annm-tz">Times use your computer’s time zone: <strong id="annTz"></strong>. Agents see it from the start time until the end time.</p>
+
+        <label class="toggle"><input id="annActive" type="checkbox" checked><span>Enabled (untick to keep it as a draft that never shows)</span></label>
+
+        <div class="button-row">
+          <button type="submit" id="annSave" class="primary">Schedule announcement</button>
+          <button type="button" id="annCancel" class="secondary" hidden>Cancel edit</button>
+        </div>
+        <p id="annError" class="annm-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">What agents will see</p>
+          <h3>Live preview</h3>
+        </div>
+      </div>
+      <div class="annm-preview-box">
+        <div id="annPreview"></div>
+        <div class="annm-replay"><button type="button" id="annReplay" class="secondary">Replay animation</button></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <p class="eyebrow">All announcements</p>
+        <h3>Schedule &amp; history <span id="annListCount" class="status-pill neutral">0</span></h3>
+      </div>
+      <button type="button" id="annRefresh">Refresh</button>
+    </div>
+    <div id="annList" class="annm-list" aria-live="polite"><p class="result-text">Loading announcements...</p></div>
+  </section>
+</section>
