@@ -66,6 +66,7 @@ const PERMISSION_DEFAULT_ROLES = {
   view_reports: ["super_admin", "manager", "team_leader", "agent", "auditor"],
   view_data: ["super_admin", "manager", "team_leader", "agent", "auditor"],
   manage_users: ["super_admin"],
+  manage_announcements: ["super_admin", "manager", "team_leader", "hr"],
   manage_settings: ["super_admin", "manager"]
 };
 
@@ -99,9 +100,11 @@ function canAccess(view) {
     securityView: ["super_admin", "manager", "auditor"],
     usersView: ["super_admin"],
     campaignsView: ["super_admin", "manager", "team_leader"],
-    adminView: ["super_admin"]
+    adminView: ["super_admin"],
+    announcementsView: ["super_admin", "manager", "team_leader", "hr"]
   };
   if (view === "usersView") return currentUser?.role === "super_admin";
+  if (view === "announcementsView") return hasPermission("manage_announcements") && access.announcementsView.includes(currentUser?.role);
   if (view === "campaignsView") {
     if (currentUser?.role === "super_admin") return true;
     if (hasPermission("manage_campaigns") || hasPermission("export_campaigns") || hasPermission("import_campaigns") || hasPermission("delete_campaigns")) return true;

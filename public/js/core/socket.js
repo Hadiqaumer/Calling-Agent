@@ -29,6 +29,9 @@ function initSocket() {
       refreshFollowUps();
     }
   });
+  socket.on("announcements_changed", () => {
+    window.LGAnnouncements?.refresh();
+  });
   socket.on("callback_overdue_alert", (alert) => {
     if (!["super_admin", "manager", "team_leader", "hr"].includes(currentUser?.role)) return;
     toast(alert.message, "warning");

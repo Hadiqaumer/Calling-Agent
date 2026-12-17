@@ -283,7 +283,7 @@ const API = {
       return api(`/dashboard/user-progress${qs ? `?${qs}` : ""}`);
     },
     dailyActivity: () => api("/dashboard/daily-activity"),
-    managerOverview: () => api("/dashboard/manager-overview"),
+    overview: () => api("/dashboard/overview"),
     dncReminder: () => api("/dashboard/dnc-reminder"),
     enquiryReminder: () => api("/dashboard/enquiry-reminder"),
     retryDue: () => api("/dashboard/retry-due"),
@@ -427,6 +427,14 @@ const API = {
     create: (data) => api("/scripts", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/scripts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
     delete: (id) => api(`/scripts/${encodeURIComponent(id)}`, { method: "DELETE" })
+  },
+  announcements: {
+    active: () => api("/announcements/active"),
+    list: () => api("/announcements"),
+    create: (data) => api("/announcements", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => api(`/announcements/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(data) }),
+    delete: (id) => api(`/announcements/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    markRead: (id) => api(`/announcements/${encodeURIComponent(id)}/read`, { method: "POST" })
   },
   enquiries: {
     list: () => api("/enquiries"),
