@@ -397,3 +397,70 @@ tbody tr:hover { background: var(--lg-row-hover); }
   .dash-donut-in { width: 100px; height: 100px; }
   .panel { padding: 18px; }
 }
+
+/* ==========================================================================
+   Overview widgets (public/js/core/overview-widgets.js)
+   ========================================================================== */
+.dash-overview { margin-bottom: 16px; }
+.dash-overview:empty { display: none; }
+.dash-empty { padding: 8px 0; }
+.dash-chip.mute { background: #e9e7f3; color: #4a4868; }
+:root[data-theme="dark"] .dash-chip.mute { background: var(--soft); color: var(--muted); }
+
+.dash-linkbtn {
+  min-height: 36px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--lg-card-line);
+  background: var(--panel); color: var(--ink); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.dash-linkbtn:hover { border-color: var(--lg-pri); color: var(--lg-pri-d); }
+
+/* goal */
+.dash-mini-stats { display: grid; gap: 10px; align-content: center; min-width: 0; }
+.dash-mini-stats b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.dash-mini-stats span { font-size: 12px; color: var(--muted); }
+
+/* live board */
+.dash-agboard { display: grid; gap: 4px; max-height: 330px; overflow: auto; }
+.dash-agrow { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-radius: 12px; }
+.dash-agrow:hover { background: var(--lg-row-hover); }
+.dash-agrow-main { min-width: 0; flex: 1; }
+.dash-agrow-main strong, .dash-attn-main strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-agrow-main small, .dash-attn-main small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--panel); }
+
+/* pipeline */
+.dash-pipe { display: flex; height: 18px; border-radius: 99px; overflow: hidden; background: var(--lg-track); gap: 2px; }
+.dash-pipe i { display: block; min-width: 6px; }
+.dash-pipe-mini { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin-top: 18px; }
+.dash-pipe-mini b { display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.dash-pipe-mini span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.dash-pipe-mini span i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* needs attention / follow-ups list */
+.dash-attn { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dash-attn:last-child { border-bottom: 0; }
+.dash-attn-main { min-width: 0; flex: 1; }
+.dash-attn-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #6247f5; }
+.dash-attn-dot.bad { background: #e11d48; }
+.dash-attn-dot.warn { background: #f59e0b; }
+.dash-attn-dot.ok { background: #16a34a; }
+.dash-attn-dot.info { background: #2468d4; }
+
+/* campaign progress */
+.dash-pg { display: flex; align-items: center; gap: 10px; min-width: 120px; }
+.dash-pg-track { flex: 1; height: 8px; border-radius: 99px; background: var(--lg-track); overflow: hidden; }
+.dash-pg-track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #6247f5, #c13ccb); }
+
+/* heatmap */
+.dash-hm { display: grid; gap: 4px; align-items: center; }
+.dash-hm-h { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; }
+.dash-hm-d { font-size: 12px; font-weight: 600; color: var(--muted); }
+.dash-hm-c { display: block; height: 30px; border-radius: 8px; background: var(--lg-track); opacity: 0.55; }
+.dash-hm-c.on { opacity: 1; }
+.dash-hm-scale { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-top: 12px; font-size: 11px; color: var(--muted); }
+.dash-hm-scale i { width: 90px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, rgba(98,71,245,0.14), rgba(98,71,245,0.96)); }
+
+@media (max-width: 720px) {
+  .dash-hm-c { height: 24px; border-radius: 6px; }
+  .dash-hm { gap: 3px; }
+  .dash-goal { flex-wrap: wrap; justify-content: center; }
+}
