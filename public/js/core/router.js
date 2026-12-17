@@ -1,11 +1,11 @@
 const VIEW_REGISTRY = {
-  agentDashboardView: { html: "/views/agent-dashboard.html?v=7", script: "/js/modules/agent-dashboard.js?v=9" },
+  agentDashboardView: { html: "/views/agent-dashboard.html?v=7", script: "/js/modules/agent-dashboard.js?v=10" },
   agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
   offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
   leadsView: { html: "/views/enquiry.html?v=6", script: "/js/modules/enquiry.js?v=6" },
   submittedEnquiriesView: { html: "/views/submitted-enquiries.html?v=6", script: "/js/modules/submitted-enquiries.js?v=6" },
-  dataView: { html: "/views/data.html?v=10", script: "/js/modules/data.js?v=10" },
+  dataView: { html: "/views/data.html?v=9", script: "/js/modules/data.js?v=9" },
   notesView: { html: "/views/notes.html?v=1", script: "/js/modules/notes.js?v=1" },
   remindersView: { html: "/views/reminders.html?v=1", script: "/js/modules/personal-reminders.js?v=1" },
   scriptsView: { html: "/views/scripts.html?v=1", script: "/js/modules/scripts.js?v=1" },
@@ -112,8 +112,6 @@ function updateNav() {
   document.querySelector("#pageTitle").textContent = activeBtn ? activeBtn.textContent : "LeadGuard";
   const showScriptBtn = document.getElementById("showScriptBtn");
   if (showScriptBtn) showScriptBtn.style.display = activeView === "agentView" ? "" : "none";
-  const callsBtn = document.getElementById("callsBtn");
-  if (callsBtn) callsBtn.style.display = (typeof hasPermission === "function" && hasPermission("make_calls")) ? "" : "none";
 }
 
 async function renderView() {
@@ -147,6 +145,16 @@ document.querySelectorAll(".nav-button").forEach(btn => {
     const ok = await initAuth();
     if (!ok) return;
 
+    const roleDefaults = {
+      super_admin: "adminView",
+      manager: "managerView",
+      team_leader: "managerView",
+      agent: "agentDashboardView",
+      auditor: "agentDashboardView",
+      hr: "agentDashboardView"
+    };
+    activeView = roleDefaults[currentUser?.role] ?? "agentDashboardView";
+
     if (currentUser?.role === "agent") {
       try {
         const preferences = await API.auth.preferences();
@@ -179,6 +187,6 @@ document.querySelectorAll(".nav-button").forEach(btn => {
     }
   } catch (e) {
     console.error("App init failed:", e);
-    document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><img src="/images/Tech1.webp" alt="Tech Twist Lead Guard" style="height:72px;width:auto;object-fit:contain;margin-bottom:12px;"><br><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;
+    document.body.innerHTML = `<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2>LeadGuard Error</h2><p>${escapeHtml(e.message)}</p><a href="/login.html">Go to Login</a></div>`;
   }
 })();

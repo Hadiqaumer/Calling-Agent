@@ -16,36 +16,29 @@ router.get("/stats", async (req, res) => {
       userWhere = "AND branch_id = $1";
       params.push(branch_id);
     }
-    const [leadCounts, activeAgents, openAlerts] = await Promise.all([
-      query(
-        `SELECT COUNT(*)::int AS total,
-                COUNT(*) FILTER (WHERE status IN ('new','retry_scheduled','callback_scheduled','in_progress'))::int AS pending,
-                COUNT(*) FILTER (WHERE status = 'locked')::int AS locked,
-                COUNT(*) FILTER (WHERE status = 'converted')::int AS converted,
-                COUNT(*) FILTER (WHERE status IN ('closed','do_not_call','invalid'))::int AS closed
-           FROM leads ${leadWhere}`,
-        params
-      ),
-      query(`SELECT COUNT(*)::int AS count FROM users WHERE role = 'agent' AND active = true ${userWhere}`, branch_id ? params : []),
-      query("SELECT COUNT(*)::int AS count FROM security_alerts WHERE status = 'open'")
-    ]);
-    const counts = leadCounts.rows[0];
+    const totalLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere}`, params);
+    const pendingLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status IN ('new','retry_scheduled','callback_scheduled','in_progress')`, params);
+    const lockedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status = 'locked'`, params);
+    const convertedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status = 'converted'`, params);
+    const closedLeads = await query(`SELECT COUNT(*) as count FROM leads ${leadWhere} ${branch_id ? "AND" : "WHERE"} status IN ('closed','do_not_call','invalid')`, params);
+    const activeAgents = await query(`SELECT COUNT(*) as count FROM users WHERE role = 'agent' AND active = true ${userWhere}`, branch_id ? params : []);
+    const openAlerts = await query("SELECT COUNT(*) as count FROM security_alerts WHERE status = 'open'");
 
     res.json({
-      totalLeads: counts.total,
-      pendingLeads: counts.pending,
-      lockedLeads: counts.locked,
-      convertedLeads: counts.converted,
-      closedLeads: counts.closed,
-      activeAgents: activeAgents.rows[0].count,
-      openAlerts: openAlerts.rows[0].count
+      totalLeads: parseInt(totalLeads.rows[0].count),
+      pendingLeads: parseInt(pendingLeads.rows[0].count),
+      lockedLeads: parseInt(lockedLeads.rows[0].count),
+      convertedLeads: parseInt(convertedLeads.rows[0].count),
+      closedLeads: parseInt(closedLeads.rows[0].count),
+      activeAgents: parseInt(activeAgents.rows[0].count),
+      openAlerts: parseInt(openAlerts.rows[0].count)
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent", "hr"), async (req, res) => {
+router.get("/agent-performance", requireRole("super_admin", "manager", "team_leader", "auditor", "agent"), async (req, res) => {
   try {
     const user = req.user;
     const branch_id = user.branch_id || req.query.branch_id;
@@ -393,7 +386,7 @@ router.put("/my-goal", requireRole("agent"), async (req, res) => {
   }
 });
 
-router.get("/daily-activity", requireRole("super_admin", "manager", "team_leader", "auditor", "hr"), async (req, res) => {
+router.get("/daily-activity", requireRole("super_admin", "manager", "team_leader"), async (req, res) => {
   try {
     const { rows } = await query(`
       SELECT DATE(created_at) as day, status, COUNT(*) as count
@@ -482,7 +475,7 @@ router.get("/retry-due", async (req, res) => {
   }
 });
 
-router.get("/callback-reminders", requireRole("super_admin", "manager", "team_leader", "agent", "auditor", "hr"), async (req, res) => {
+router.get("/callback-reminders", requireRole("super_admin", "manager", "team_leader", "agent"), async (req, res) => {
   try {
     const user = req.user;
     const { rows } = await query(

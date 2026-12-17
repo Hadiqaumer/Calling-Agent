@@ -85,39 +85,15 @@ const API = {
   },
   users: {
     list: () => api("/users"),
-    permissionCatalog: () => api("/users/permission-catalog"),
     create: (data) => api("/users", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
     delete: (id) => api(`/users/${id}`, { method: "DELETE" })
   },
   campaigns: {
-    list: (params = {}) => api(`/campaigns?${new URLSearchParams(params).toString()}`),
+    list: () => api("/campaigns"),
     create: (data) => api("/campaigns", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => api(`/campaigns/${id}`, { method: "PUT", body: JSON.stringify(data) }),
-    delete: (id) => api(`/campaigns/${id}`, { method: "DELETE" }),
-    importFile: async (file) => {
-      const formData = new FormData();
-      formData.append("file", file, file.name);
-      const response = await fetch(`${API_BASE}/api/campaigns/import`, {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${getToken()}` },
-        body: formData
-      });
-      if (response.status === 401) {
-        localStorage.removeItem("leadguard_token");
-        localStorage.removeItem("leadguard_user");
-        window.location.href = "/login.html";
-        throw new Error("Session expired");
-      }
-      const data = response.headers.get("content-type")?.includes("application/json")
-        ? await response.json()
-        : await response.text();
-      if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
-      return data;
-    },
-    exportFiltered: (params) => API.export.entity("campaigns", params),
-    leads: (id, params = {}) => api(`/campaigns/${encodeURIComponent(id)}/leads?${new URLSearchParams(params).toString()}`),
-    allLeads: (params = {}) => api(`/campaigns/leads?${new URLSearchParams(params).toString()}`)
+    delete: (id) => api(`/campaigns/${id}`, { method: "DELETE" })
   },
   leads: {
     list: (params) => {
@@ -165,41 +141,28 @@ const API = {
       method: "POST",
       body: JSON.stringify({ rows, campaignName, branch_id: branchId || null, distributeToAgents: !!distributeToAgents })
     }),
-    importFile: async (input) => {
-      const files = Array.from(input && typeof input.length === "number" ? input : [input]).filter(Boolean);
-      let merged = null;
-      for (const f of files) {
-        const formData = new FormData();
-        formData.append("file", f);
-        const response = await fetch(`${API_BASE}/api/leads/import-file`, {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${getToken()}` },
-          body: formData
-        });
-        if (response.status === 401) {
-          localStorage.removeItem("leadguard_token");
-          localStorage.removeItem("leadguard_user");
-          window.location.href = "/login.html";
-          throw new Error("Session expired");
-        }
-        const data = response.headers.get("content-type")?.includes("application/json")
-          ? await response.json()
-          : await response.text();
-        if (!response.ok) {
-          throw new Error(data.error || data.message || `HTTP ${response.status}`);
-        }
-        if (!merged) {
-          merged = { ...data };
-        } else {
-          for (const k of ["imported", "skipped", "duplicate", "invalid", "dncSkipped", "distributed"]) {
-            merged[k] = (merged[k] || 0) + (data[k] || 0);
-          }
-          merged.message = `${merged.imported} leads imported. ${merged.skipped} skipped.`;
-        }
+    importFile: async (files) => {
+      const formData = new FormData();
+      Array.from(files).forEach(f => formData.append("files", f));
+      const response = await fetch(`${API_BASE}/api/leads/import-file`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${getToken()}` },
+        body: formData
+      });
+      if (response.status === 401) {
+        localStorage.removeItem("leadguard_token");
+        localStorage.removeItem("leadguard_user");
+        window.location.href = "/login.html";
+        throw new Error("Session expired");
       }
-      return merged || { imported: 0, skipped: 0, duplicate: 0, invalid: 0, dncSkipped: 0, distributed: 0, message: "No files imported." };
+      const data = response.headers.get("content-type")?.includes("application/json")
+        ? await response.json()
+        : await response.text();
+      if (!response.ok) {
+        throw new Error(data.error || data.message || `HTTP ${response.status}`);
+      }
+      return data;
     },
-    export: (params) => API.export.entity("leads", params),
     delete: (id) => api(`/leads/${id}`, { method: "DELETE" })
   },
   calls: {
@@ -278,17 +241,17 @@ const API = {
       const qs = new URLSearchParams(params).toString();
       return api(`/dashboard/agent-performance${qs ? `?${qs}` : ""}`);
     },
-    userProgress: (params = {}) => {
-      const qs = new URLSearchParams(params).toString();
-      return api(`/dashboard/user-progress${qs ? `?${qs}` : ""}`);
-    },
     dailyActivity: () => api("/dashboard/daily-activity"),
     overview: () => api("/dashboard/overview"),
     dncReminder: () => api("/dashboard/dnc-reminder"),
     enquiryReminder: () => api("/dashboard/enquiry-reminder"),
     retryDue: () => api("/dashboard/retry-due"),
     callbackReminders: () => api("/dashboard/callback-reminders"),
-    followUps: () => api("/dashboard/follow-ups")
+    followUps: () => api("/dashboard/follow-ups"),
+    userProgress: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return api(`/dashboard/user-progress${qs ? `?${qs}` : ""}`);
+    }
   },
   reports: {
     agentDetail: (params) => api(`/reports/agent-detail?${new URLSearchParams(params).toString()}`),
@@ -448,9 +411,6 @@ const API = {
     delete: (id) => api(`/feed-categories/${encodeURIComponent(id)}`, { method: "DELETE" })
   },
   export: {
-    entity: (entity, params) => fetch(`${API_BASE}/api/export/${entity}?${new URLSearchParams(params || {}).toString()}`, {
-      headers: { "Authorization": `Bearer ${getToken()}` }
-    }),
     leads: (params) => {
       const qs = new URLSearchParams(params).toString();
       return fetch(`${API_BASE}/api/export/leads?${qs}`, {

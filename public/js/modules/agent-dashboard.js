@@ -488,21 +488,15 @@ async function loadAgentDashboard() {
     const convertedToday = agentDashboardCount(summary.converted_today);
     const callbackDue = callbacks.filter(lead => lead.is_due_today || lead.is_overdue).length;
     const conversionRate = callsToday ? `${Math.round(convertedToday / callsToday * 100)}%` : "0%";
-    const activityRows = overview.activity || [];
-    const calls7Days = activityRows.reduce((sum, day) => sum + agentDashboardCount(day.calls), 0);
-    const converted7Days = activityRows.reduce((sum, day) => sum + agentDashboardCount(day.converted), 0);
-    const conversionRate7Days = calls7Days ? `${Math.round(converted7Days / calls7Days * 100)}%` : "0%";
 
     renderMetricGrid("#agentDashboardMetrics", [
-      { label: "Calls today", value: callsToday, tone: "blue", icon: "phone" },
-      { label: "Converted today", value: convertedToday, tone: "green", icon: "check" },
-      { label: "Conversion rate today", value: conversionRate, tone: "teal", icon: "trending" },
-      { label: "Calls (7 days)", value: calls7Days, tone: "indigo", icon: "phone" },
-      { label: "Conv rate (7 days)", value: conversionRate7Days, tone: "teal", icon: "percent" },
-      { label: "Average call duration", value: agentDashboardDuration(summary.average_call_seconds_today), tone: "slate", icon: "clock" },
-      { label: "Callbacks due", value: callbackDue, tone: "amber", icon: "phone" },
-      { label: "Retries ready", value: retries.length, tone: "orange", icon: "refresh" },
-      { label: "Active assigned leads", value: agentDashboardCount(overview.activeLeads), tone: "blue", icon: "inbox" }
+      ["Calls today", callsToday],
+      ["Converted today", convertedToday],
+      ["Conversion rate today", conversionRate],
+      ["Average call duration", agentDashboardDuration(summary.average_call_seconds_today)],
+      ["Callbacks due", callbackDue],
+      ["Retries ready", retries.length],
+      ["Active assigned leads", agentDashboardCount(overview.activeLeads)]
     ]);
     balanceKpiGrid();
     renderAgentDailyGoal(goalData.dailyCallGoal, callsToday);
@@ -535,7 +529,6 @@ async function loadAgentDashboard() {
 
 window.ViewControllers.agentDashboardView = {
   init() {
-    applyDashboardRoleVisibility();
     document.querySelector("#agentDashboardName").textContent = currentUser?.name || "Agent";
     document.querySelector("#agentDashboardDate").textContent = new Date().toLocaleDateString(undefined, {
       weekday: "long",
@@ -564,7 +557,7 @@ window.ViewControllers.agentDashboardView = {
       try {
         await API.dashboard.updateMyGoal(dailyCallGoal);
         toast("Daily call target saved", "success");
-        await loadDashboard();
+        await loadAgentDashboard();
       } catch (err) {
         toast(`Could not save your daily target: ${err.message}`, "error");
       }
