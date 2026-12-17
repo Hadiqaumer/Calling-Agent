@@ -1,21 +1,94 @@
 <section id="managerView" class="view">
-  <div class="manager-layout">
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <p class="eyebrow">Upload batch</p>
-          <h3>CSV Lead Import</h3>
+  <section class="hero-banner">
+    <div>
+      <p class="eyebrow">Team overview</p>
+      <h3>Manager dashboard</h3>
+      <p id="managerHeroSub" class="result-text">Loading your team…</p>
+    </div>
+    <div class="hero-controls">
+      <div class="seg" id="managerPeriod" role="group" aria-label="Period">
+        <button type="button" data-period="today" aria-pressed="false">Today</button>
+        <button type="button" data-period="week" aria-pressed="true">7 days</button>
+        <button type="button" data-period="month" aria-pressed="false">30 days</button>
+        <button type="button" data-period="all" aria-pressed="false">All</button>
+      </div>
+      <button id="managerRefreshBtn" type="button">Refresh</button>
+      <button class="primary" id="exportLeadsBtn" style="display:none;">Export CSV</button>
+    </div>
+  </section>
+
+  <div class="insight-strip" id="managerInsight" hidden></div>
+
+  <div class="metric-grid manager-kpis" id="managerMetrics" aria-live="polite"></div>
+
+  <div class="bento">
+    <section class="panel" style="grid-column:span 4">
+      <div class="panel-header"><div><p class="eyebrow">Today</p><h3>Team goal</h3></div><span id="goalChip" class="status-pill neutral">—</span></div>
+      <div class="goal-wrap">
+        <div id="goalRing" class="ring" role="img" aria-label="Team calls versus goal"><div class="ring-inner"><b id="goalPct">0%</b><span id="goalSub">0 / 0</span></div></div>
+        <div class="goal-stats">
+          <div><b id="goalConverted">0</b><span>Converted today</span></div>
+          <div><b id="goalAvg">0s</b><span>Avg call time</span></div>
+          <div><b id="goalContact">0%</b><span>Contact rate</span></div>
         </div>
       </div>
+    </section>
+
+    <section class="panel" style="grid-column:span 8">
+      <div class="panel-header"><div><p class="eyebrow">Right now</p><h3>Live agent board</h3></div><div id="liveLegend" class="legend"></div></div>
+      <div id="liveBoard" class="agent-grid"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 7">
+      <div class="panel-header"><div><p class="eyebrow">Campaign health</p><h3>Lead Pipeline</h3></div></div>
+      <div id="pipelineBar" class="pipeline-bar" role="img" aria-label="Lead pipeline"></div>
+      <div id="pipelineLegend" class="pipeline-legend"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 5">
+      <div class="panel-header"><div><p class="eyebrow">Waiting on you</p><h3>Needs attention</h3></div></div>
+      <div id="attentionList" class="attention-list"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 7">
+      <div class="panel-header"><div><p class="eyebrow">Analytics</p><h3>Daily Activity (14 Days)</h3></div></div>
+      <div class="chart-wrap"><canvas id="activityChart"></canvas></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 5">
+      <div class="panel-header"><div><p class="eyebrow">Last 14 days</p><h3>Call Outcomes</h3></div></div>
+      <div class="outcome-wrap">
+        <div id="outcomeDonut" class="donut" role="img" aria-label="Call outcomes"><div class="donut-inner"><b id="outcomeTotal">0</b><span>calls</span></div></div>
+        <div id="outcomeList" class="outcome-list"></div>
+      </div>
+    </section>
+
+    <section class="panel" style="grid-column:span 7">
+      <div class="panel-header"><div><p class="eyebrow">Campaigns</p><h3>Campaign performance</h3></div><button type="button" class="small" data-go="campaignsView">All campaigns</button></div>
+      <div class="table-wrap"><table style="min-width:560px"><thead><tr><th>Campaign</th><th>Leads</th><th>Worked</th><th>Converted</th><th>Conv %</th><th>Status</th></tr></thead><tbody id="campaignTable"></tbody></table></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 5">
+      <div class="panel-header"><div><p class="eyebrow">Callbacks</p><h3>Follow-ups due</h3></div><button type="button" class="small" data-go="followupsView">See all</button></div>
+      <div id="followupSummary" class="followup-summary"></div>
+      <div id="followupList" class="attention-list"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 7">
+      <div class="panel-header"><div><p class="eyebrow">Last 28 days</p><h3>Best time to call</h3></div><span id="bestSlot" class="status-pill locked">—</span></div>
+      <div id="heatmap" class="heatmap" role="img" aria-label="Contact rate by weekday and hour"></div>
+      <div class="heat-legend">Low<i></i>High · grey = not enough calls</div>
+    </section>
+
+    <section class="panel" style="grid-column:span 5">
+      <div class="panel-header"><div><p class="eyebrow">Upload batch</p><h3>CSV Lead Import</h3></div></div>
       <div class="upload-zone">
         <input id="csvFile" type="file" accept=".csv,text/csv">
         <p>Required: <strong>phone</strong>. Optional: name, city, source, notes.</p>
       </div>
       <div class="button-row">
         <input id="campaignName" type="text" placeholder="Campaign name">
-        <select id="importBranchSelect" style="display:none;">
-          <option value="">All Branches</option>
-        </select>
+        <select id="importBranchSelect" style="display:none;"><option value="">All Branches</option></select>
         <button id="uploadBtn" class="primary">Import CSV</button>
       </div>
       <label class="toggle" style="margin-bottom:10px;">
@@ -25,42 +98,34 @@
       <div id="uploadResult" class="result-text"></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <p class="eyebrow">Campaign health</p>
-          <h3>Lead Pipeline</h3>
-        </div>
+    <section class="panel" style="grid-column:span 5">
+      <div class="panel-header"><div><p class="eyebrow">Top performers</p><h3>Leaderboard</h3></div></div>
+      <div id="leaderboard" class="leaderboard"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 7">
+      <div class="panel-header"><div><p class="eyebrow">Live feed</p><h3>Recent wins &amp; callbacks</h3></div></div>
+      <div id="recentFeed" class="attention-list"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 12">
+      <div class="panel-header"><div><p class="eyebrow">Team progress</p><h3>Agent performance</h3></div><p id="progressSummary" class="result-text"></p></div>
+      <div class="table-wrap">
+        <table style="min-width:1040px">
+          <thead><tr><th>Agent</th><th>Calls</th><th>vs previous</th><th>Converted</th><th>Conv %</th><th>Contact %</th><th>Today / goal</th><th>Active leads</th><th>Avg call</th><th>Last 7 days</th><th>Last active</th></tr></thead>
+          <tbody id="progressTable"></tbody>
+        </table>
       </div>
-      <div class="metric-grid" id="managerMetrics"></div>
+    </section>
+
+    <section class="panel" style="grid-column:span 12">
+      <div class="panel-header"><div><p class="eyebrow">Lead handling</p><h3>Agent production &amp; flags</h3></div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Conv %</th><th>Completion</th><th>Flags</th></tr></thead>
+          <tbody id="agentTable"></tbody>
+        </table>
+      </div>
     </section>
   </div>
-
-  <section class="panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Analytics</p>
-        <h3>Daily Activity (14 Days)</h3>
-      </div>
-    </div>
-    <div class="chart-wrap"><canvas id="activityChart"></canvas></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-header">
-      <div>
-        <p class="eyebrow">Team summary</p>
-        <h3>Agent Production</h3>
-      </div>
-      <button class="primary" id="exportLeadsBtn" style="display:none;">Export CSV</button>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Agent</th><th>Viewed</th><th>Completed</th><th>Converted</th><th>Flags</th></tr>
-        </thead>
-        <tbody id="agentTable"></tbody>
-      </table>
-    </div>
-  </section>
 </section>
