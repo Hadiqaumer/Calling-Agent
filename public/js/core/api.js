@@ -283,6 +283,7 @@ const API = {
       return api(`/dashboard/user-progress${qs ? `?${qs}` : ""}`);
     },
     dailyActivity: () => api("/dashboard/daily-activity"),
+    managerOverview: () => api("/dashboard/manager-overview"),
     dncReminder: () => api("/dashboard/dnc-reminder"),
     enquiryReminder: () => api("/dashboard/enquiry-reminder"),
     retryDue: () => api("/dashboard/retry-due"),

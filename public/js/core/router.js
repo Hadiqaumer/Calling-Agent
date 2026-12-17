@@ -1,5 +1,5 @@
 const VIEW_REGISTRY = {
-  agentDashboardView: { html: "/views/agent-dashboard.html?v=6", script: "/js/modules/agent-dashboard.js?v=8" },
+  agentDashboardView: { html: "/views/agent-dashboard.html?v=5", script: "/js/modules/agent-dashboard.js?v=5" },
   agentView: { html: "/views/agent-desk.html?v=28", script: "/js/modules/agent-desk.js?v=" + Date.now() },
   offersView: { html: "/views/offers.html?v=27", script: "/js/modules/offers.js?v=37" },
   followupsView: { html: "/views/follow-ups.html?v=1", script: "/js/modules/follow-ups.js?v=1" },
@@ -9,7 +9,7 @@ const VIEW_REGISTRY = {
   notesView: { html: "/views/notes.html?v=1", script: "/js/modules/notes.js?v=1" },
   remindersView: { html: "/views/reminders.html?v=1", script: "/js/modules/personal-reminders.js?v=1" },
   scriptsView: { html: "/views/scripts.html?v=1", script: "/js/modules/scripts.js?v=1" },
-  managerView: { html: "/views/manager.html?v=6", script: "/js/modules/manager.js?v=7" },
+  managerView: { html: "/views/manager.html?v=8", script: "/js/modules/manager.js?v=9" },
   duplicateAccessView: { html: "/views/duplicate-access.html?v=1", script: "/js/modules/duplicate-access.js?v=1" },
   reportsView: { html: "/views/reports.html?v=6", script: "/js/modules/reports.js?v=6" },
   settingsView: { html: "/views/agent-settings.html?v=1", script: "/js/modules/agent-settings.js?v=1" },
@@ -100,11 +100,7 @@ function updateNav() {
     const allowed = canAccess(btn.dataset.view);
     btn.disabled = !allowed;
     btn.classList.toggle("active", btn.dataset.view === activeView);
-      btn.style.display = allowed ? "" : "none";
-  });
-  document.querySelectorAll("#mainNav .nav-group").forEach(group => {
-    const anyVisible = Array.from(group.querySelectorAll(".nav-button")).some(b => b.style.display !== "none");
-    group.style.display = anyVisible ? "" : "none";
+    btn.style.display = allowed ? "" : "none";
   });
   document.querySelectorAll("#viewContainer .view").forEach(v => v.classList.toggle("active", v.id === activeView));
   const activeBtn = document.querySelector(`[data-view="${activeView}"]`);
